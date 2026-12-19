@@ -17,6 +17,7 @@ from contextcue.agent import Agent, AgentConfig, AgentTurn, AppraisalFrame, LLMC
 from contextcue.engine import Engine
 from contextcue.models import Decision, ExperienceRecorded
 from contextcue.ui.i18n import t
+from contextcue.ui.names import because, name, reason
 
 #: Values of the effect selector for each goal in the manual tab.
 NO_EFFECT = "none"
@@ -54,7 +55,9 @@ class Session:
     use_llm: bool = True
     model: str | None = None
     states: list[str] | None = None  # None: the states in the graph
-    last_turn: AgentTurn | None = None
+    last_turn: AgentTurn | None = None  # the one feedback applies to
+    last_chat: AgentTurn | None = None  # shown in the conversation tab
+    last_manual: tuple[AgentTurn, AgentTurn] | None = None  # shown in the manual tab (turn, baseline)
     experiences: list[ExperienceRecorded] = field(default_factory=list)
 
 
@@ -159,8 +162,11 @@ def record_feedback(services: Services, session: Session, outcome: str, load: st
     return t(lang, "msg_recorded", id=rec.id, outcome=outcome, load=load)
 
 
-def experiences_rows(session: Session) -> list[list[str]]:
-    return [[e.id, e.event_type, e.strategy_id, e.context, e.outcome] for e in session.experiences]
+def experiences_rows(session: Session, lang: str) -> list[list[str]]:
+    return [
+        [name("event", e.event_type, lang), name("strategy", e.strategy_id, lang), name("value", e.outcome, lang), e.id]
+        for e in session.experiences
+    ]
 
 
 # --------------------------------------------------------------------------- profile
@@ -207,6 +213,26 @@ def apply_profile(
     session.states = list(states)
 
 
+def localize_standards(session: Session, lang: str) -> list[list[str]]:
+    """Rows for the standards table in ``lang``.
+
+    The default standards get their description in ``lang``; standards the user
+    added or edited are left as they are.
+    """
+    from contextcue.agent.appraisal import DEFAULT_STANDARDS
+
+    defaults = {d.id: d.description for d in DEFAULT_STANDARDS}
+    out: list[Standard] = []
+    for std in session.config.standards:
+        known = {defaults.get(std.id), name("standard_desc", std.id, "it", "")}
+        if std.id in defaults and std.description in known:
+            desc = defaults[std.id] if lang == "en" else name("standard_desc", std.id, "it", defaults[std.id])
+            std = std.model_copy(update={"description": desc})
+        out.append(std)
+    session.config = session.config.model_copy(update={"standards": out})
+    return [[x.id, x.description] for x in out]
+
+
 def save_states(services: Services, session: Session, states: Sequence[str], lang: str) -> str:
     res = services.engine.set_robot_state({"robot_id": session.config.robot_id, "states": list(states)})
     session.states = None  # follow the graph again
@@ -217,16 +243,18 @@ def robot_card(services: Services, session: Session, lang: str) -> str:
     robot = services.engine.store.get_robot(session.config.robot_id)
     if robot is None:
         return ""
+    caps = ", ".join(c.replace("_", " ") for c in robot.capabilities)
+    states = ", ".join(name("state", x, lang) for x in robot.states) or "-"
     return (
-        f"**{robot.name}** · {robot.role}  \n{robot.personality}  \n"
-        f"{t(lang, 'capabilities')}: `{', '.join(robot.capabilities)}`  \n"
-        f"{t(lang, 'graph_states')}: `{', '.join(robot.states) or '-'}`"
+        f"**{robot.name}** · {name('role', robot.role, lang)} · {name('personality', robot.personality, lang)}  \n"
+        f"{t(lang, 'capabilities')}: {caps}  \n"
+        f"{t(lang, 'graph_states')}: **{states}**"
     )
 
 
-def interests_rows(services: Services, session: Session) -> list[list[str]]:
+def interests_rows(services: Services, session: Session, lang: str) -> list[list[str]]:
     hits = services.engine.store.query_interest_pathway(session.config.robot_id)
-    return [[h.interest, h.strategy] for h in hits]
+    return [[name("interest", h.interest, lang), name("strategy", h.strategy, lang)] for h in hits]
 
 
 # --------------------------------------------------------------------------- formatting
@@ -244,68 +272,158 @@ def _table(header: list[str], rows: list[list[object]]) -> str:
     return "\n".join(out)
 
 
-def _reasons(c: Any) -> str:
-    firings = list(c.exclusions) + list(c.cautions)
-    return "; ".join(f.detail for f in firings)
+def _strategy(c: Any, lang: str) -> str:
+    return name("strategy", c.id, lang, c.name)
+
+
+def _excluded(turn: AgentTurn) -> list[Any]:
+    return [c for c in turn.decision.alternatives if c.verdict == "excluded"]
+
+
+def _emotion_line(turn: AgentTurn, lang: str) -> str:
+    d = turn.decision
+    if turn.appraisal and turn.appraisal.dominant:
+        dom = turn.appraisal.dominant
+        return (
+            f"**{name('emotion', dom.plutchik, lang)}** ({name('value', dom.intensity, lang)}) · "
+            f"{t(lang, 'occ_label')}: {name('occ', dom.type, lang)}"
+        )
+    if d.robot_emotion:
+        return f"**{name('emotion', d.robot_emotion.id, lang)}** · {t(lang, 'source_graph')}"
+    return t(lang, "no_emotion")
+
+
+def summary_markdown(turn: AgentTurn, lang: str) -> str:
+    """The result in a few lines: robot emotion, strategy, who chose it, what was excluded."""
+    lines = [f"{t(lang, 'summary_emotion')}: {_emotion_line(turn, lang)}"]
+    if turn.strategy:
+        by = (
+            t(lang, "chosen_by_llm")
+            if turn.selection and turn.selection.chosen_by == "llm"
+            else t(lang, "chosen_by_engine")
+        )
+        lines.append(f"{t(lang, 'summary_strategy')}: **{_strategy(turn.strategy, lang)}** · {by}")
+        if lang == "en":
+            lines.append(f"*{turn.strategy.description}*")
+    else:
+        lines.append(f"{t(lang, 'summary_strategy')}: {t(lang, 'nothing_feasible')}")
+    if turn.llm and turn.reply:
+        lines.append(f"{t(lang, 'summary_says')}: «{turn.reply}»")
+    excl = [f"{_strategy(c, lang)} ({'; '.join(reason(f, lang) for f in c.exclusions)})" for c in _excluded(turn)]
+    if excl:
+        lines.append(f"{t(lang, 'summary_excluded')}: " + " · ".join(excl))
+    return "  \n".join(lines)
+
+
+def explanation_text(turn: AgentTurn, lang: str) -> str:
+    """The LLM's explanation, or one built from the trace in ``lang`` when there was no LLM."""
+    if turn.llm:
+        return turn.explanation
+    it = lang == "it"
+    parts: list[str] = []
+    if turn.appraisal and turn.appraisal.dominant:
+        dom = turn.appraisal.dominant
+        occ, emo = name("occ", dom.type, lang), name("emotion", dom.plutchik, lang)
+        why = because(dom.because, lang)
+        if it:
+            parts.append(
+                f"Ho valutato la situazione come {occ} ({name('value', dom.intensity, lang)}), "
+                f"perché {why}. Per questo provo {emo}."
+            )
+        else:
+            parts.append(f"I appraised the situation as {occ} ({dom.intensity}), because {why}. So I feel {emo}.")
+    elif turn.decision.robot_emotion:
+        emo = name("emotion", turn.decision.robot_emotion.id, lang)
+        parts.append(f"Per questo tipo di evento provo {emo}." if it else f"For this kind of event I feel {emo}.")
+    if turn.strategy:
+        s = _strategy(turn.strategy, lang)
+        via = {"emotion": "alle emozioni", "interest": "ai miei interessi", "experience": "alle esperienze passate"}
+        via_en = {"emotion": "emotions", "interest": "my interests", "experience": "past experiences"}
+        paths = (" e " if it else " and ").join((via if it else via_en)[p] for p in turn.strategy.pathways)
+        goals = ", ".join(name("goal", g, lang) for g in turn.strategy.concerned_goals_served)
+        if it:
+            parts.append(
+                f"Ho scelto «{s}», che il mio grafo propone grazie {paths}"
+                + (f" e che aiuta i miei obiettivi ({goals})." if goals else ".")
+            )
+        else:
+            parts.append(
+                f"I chose “{s}”, which my graph proposes based on {paths}"
+                + (f" and which serves my goals ({goals})." if goals else ".")
+            )
+    excl = [c for c in _excluded(turn) if c.type != "maladaptive"]
+    if excl:
+        items = "; ".join(f"{_strategy(c, lang)} ({', '.join(reason(f, lang) for f in c.exclusions)})" for c in excl)
+        parts.append(f"Ho escluso: {items}." if it else f"I left out: {items}.")
+    return " ".join(parts)
 
 
 def trace_markdown(turn: AgentTurn, lang: str) -> str:
-    """The turn's trace as Markdown: reading, appraisal, robot emotion, pathways, candidates, choice."""
+    """The full trace: reading, appraisal, pathways, candidates, choice."""
     parts: list[str] = []
     d: Decision = turn.decision
     if turn.extraction:
         ex = turn.extraction
         parts.append(
             f"#### {t(lang, 'h_reading')}\n{ex.reading}  \n"
-            f"{t(lang, 'event_label')}: `{ex.event_type}` · {t(lang, 'user_emotion_label')}: `{ex.user_emotion}`"
+            f"{t(lang, 'event_label')}: {name('event', ex.event_type, lang)} · "
+            f"{t(lang, 'user_emotion_label')}: {name('emotion', ex.user_emotion, lang)}"
         )
     if turn.appraisal:
         a = turn.appraisal
-        rows: list[list[object]] = [[e.type, e.intensity, e.score, e.plutchik, e.because] for e in a.emotions]
+        rows: list[list[object]] = [
+            [
+                name("occ", e.type, lang),
+                name("value", e.intensity, lang),
+                e.score,
+                name("emotion", e.plutchik, lang),
+                because(e.because, lang),
+            ]
+            for e in a.emotions
+        ]
         body = _table(
             [t(lang, k) for k in ("col_occ", "col_intensity", "col_score", "col_plutchik", "col_because")], rows
         )
         parts.append(f"#### {t(lang, 'h_appraisal')}\n{body or t(lang, 'no_emotion')}")
         if a.notes:
             parts.append(f"*{t(lang, 'h_notes')}:* " + "; ".join(a.notes))
-    source = {
-        "occ_appraisal": t(lang, "source_occ"),
-        "graph_elicits": t(lang, "source_graph"),
-        "none": t(lang, "source_none"),
-    }[turn.robot_emotion_source]
-    emo = d.robot_emotion.id if d.robot_emotion else "-"
-    parts.append(f"#### {t(lang, 'h_robot_emotion')}\n`{emo}` ({source})")
 
     hit_rows: list[list[object]] = []
     for pathway, hits in d.trace.pathways.items():
         for h in hits:
-            path = " · ".join(f"{e.start.id} {e.type} {e.end.id}" for e in h.path)
-            ev = ", ".join(f"{k}={v}" for k, v in h.evidence.items())
-            hit_rows.append([pathway, h.via, h.strategy, f"{path} ({ev})" if ev else path])
+            path = " → ".join([h.path[0].start.id, *(f"{e.type} → {e.end.id}" for e in h.path)]) if h.path else ""
+            hit_rows.append([name("value", pathway, lang), name("strategy", h.strategy, lang), f"`{path}`"])
     parts.append(
         f"#### {t(lang, 'h_pathways')}\n"
-        + _table([t(lang, k) for k in ("col_pathway", "col_via", "col_strategy", "col_evidence")], hit_rows)
+        + _table([t(lang, k) for k in ("col_pathway", "col_strategy", "col_evidence")], hit_rows)
     )
 
     cands = ([d.chosen] if d.chosen else []) + d.alternatives
     cands.sort(key=lambda c: (c.rank is None, c.rank or 0, c.id))
-    cand_rows: list[list[object]] = [[c.id, c.verdict, c.rank or "-", _reasons(c)] for c in cands]
+    cand_rows: list[list[object]] = [
+        [
+            c.rank or "-",
+            _strategy(c, lang),
+            name("value", c.verdict, lang),
+            "; ".join(reason(f, lang) for f in [*c.exclusions, *c.cautions]),
+        ]
+        for c in cands
+    ]
     parts.append(
         f"#### {t(lang, 'h_candidates')}\n"
-        + _table([t(lang, k) for k in ("col_strategy", "col_verdict", "col_rank", "col_reasons")], cand_rows)
+        + _table([t(lang, k) for k in ("col_rank", "col_strategy", "col_verdict", "col_reasons")], cand_rows)
     )
 
     if turn.selection:
         s = turn.selection
         by = t(lang, "chosen_by_llm") if s.chosen_by == "llm" else t(lang, "chosen_by_engine")
+        short = ", ".join(name("strategy", x, lang) for x in s.shortlist)
         parts.append(
-            f"#### {t(lang, 'h_choice')}\n**`{s.strategy}`** ({by})  \n"
-            f"{t(lang, 'shortlist_label')}: {', '.join(f'`{x}`' for x in s.shortlist)}  \n"
-            f"{t(lang, 'engine_choice')}: `{s.engine_choice}`  \n"
-            f"{t(lang, 'rationale')}: {s.rationale}"
+            f"#### {t(lang, 'h_choice')}\n**{name('strategy', s.strategy, lang)}** ({by})  \n"
+            f"{t(lang, 'shortlist_label')}: {short}  \n"
+            f"{t(lang, 'engine_choice')}: {name('strategy', s.engine_choice, lang)}"
+            + (f"  \n{t(lang, 'rationale')}: {s.rationale}" if s.chosen_by == "llm" else "")
         )
-    else:
-        parts.append(f"#### {t(lang, 'h_choice')}\n{t(lang, 'nothing_feasible')}")
     return "\n\n".join(parts)
 
 
@@ -314,19 +432,13 @@ def exchanges_json(turn: AgentTurn) -> list[dict[str, Any]]:
 
 
 def comparison_markdown(turn: AgentTurn, baseline: AgentTurn, lang: str) -> str:
-    def line(label: str, x: AgentTurn) -> str:
-        emo = x.decision.robot_emotion.id if x.decision.robot_emotion else "-"
-        chosen = x.strategy.id if x.strategy else "-"
-        return f"| {label} | `{emo}` | `{chosen}` |"
+    def row(label: str, x: AgentTurn) -> list[object]:
+        emo = name("emotion", x.decision.robot_emotion.id, lang) if x.decision.robot_emotion else "-"
+        return [label, emo, _strategy(x.strategy, lang) if x.strategy else "-"]
 
     same = (turn.strategy.id if turn.strategy else None) == (baseline.strategy.id if baseline.strategy else None)
-    head = f"| | {t(lang, 'h_robot_emotion')} | {t(lang, 'col_strategy')} |\n|---|---|---|"
-    return "\n".join(
-        [
-            head,
-            line(t(lang, "cmp_with"), turn),
-            line(t(lang, "cmp_without"), baseline),
-            "",
-            t(lang, "cmp_same") if same else f"**{t(lang, 'cmp_diff')}**",
-        ]
+    table = _table(
+        ["", t(lang, "h_robot_emotion"), t(lang, "col_strategy")],
+        [row(t(lang, "cmp_with"), turn), row(t(lang, "cmp_without"), baseline)],
     )
+    return table + "\n\n" + (t(lang, "cmp_same") if same else f"**{t(lang, 'cmp_diff')}**")
