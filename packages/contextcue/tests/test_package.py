@@ -1,4 +1,4 @@
-"""Packaging rules: the core never imports the server, MCP, the agent layer, FastAPI or an LLM client."""
+"""Packaging rules: the core never imports the server, MCP, the agent layer, the UI, FastAPI or an LLM client."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from pathlib import Path
 import contextcue
 
 SRC = Path(contextcue.__file__).resolve().parent
-ADAPTERS = {"server", "mcp", "agent"}
+ADAPTERS = {"server", "mcp", "agent", "ui"}
 CORE = [p for p in SRC.rglob("*.py") if not (ADAPTERS & set(p.relative_to(SRC).parts))]
 FORBIDDEN = {
     "fastapi",
@@ -20,6 +20,8 @@ FORBIDDEN = {
     "contextcue.server",
     "contextcue.mcp",
     "contextcue.agent",
+    "contextcue.ui",
+    "gradio",
     "openai",
     "anthropic",
     "google",
@@ -58,7 +60,8 @@ def test_importing_the_core_loads_no_server_code() -> None:
         "import sys, contextcue, contextcue.cli, contextcue.demo;"
         "contextcue.decide({'robot_id': 'aria', 'event': {'type': 'user_requests_help'}});"
         "bad = [m for m in sys.modules if m.split('.')[0] in ('fastapi', 'starlette', 'mcp', 'uvicorn')"
-        " or m.startswith(('contextcue.server', 'contextcue.mcp', 'contextcue.agent', 'google'))];"
+        " or m.startswith(('contextcue.server', 'contextcue.mcp', 'contextcue.agent', 'contextcue.ui'))"
+        " or m.split('.')[0] in ('google', 'gradio')];"
         "print(','.join(bad))"
     )
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
