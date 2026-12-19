@@ -233,6 +233,17 @@ See [packages/contextcue-js/README.md](packages/contextcue-js/README.md).
 
 The optional `contextcue.agent` package (`pip install "contextcue[llm]"`) puts a language layer around the engine. An LLM reads the situation from what the user says. Deterministic OCC rules appraise it to get the robot's emotion. The LLM then chooses among the engine's feasible candidates and writes the reply with an explanation grounded in the trace. The engine stays the safety layer. Try `contextcue-agent --store memory demo`; the details are in [docs/agent.md](docs/agent.md).
 
+## Interface
+
+`pip install "contextcue[ui]"` and `contextcue-ui --store memory` open a Gradio page with four tabs:
+
+- a conversation through the agent;
+- a manual situation where you set the OCC variables yourself and compare the result with the graph emotion;
+- the robot profile;
+- feedback saved as experiences.
+
+Every result shows its trace. The labels switch between English and Italian. With `--offline-demo` it runs without an API key. Details in [docs/ui.md](docs/ui.md).
+
 ## Deviations from the paper
 
 | Paper | ContextCue | Why |

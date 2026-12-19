@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Interface
+- `contextcue.ui` (`[ui]` extra, `contextcue-ui`): a Gradio page with four tabs: conversation through the whole agent, a manual situation with every OCC variable and a comparison with the graph emotion, the robot profile (goal priorities, standards, states, reply language, LLM), and feedback saved as experiences. Labels in English or Italian, switchable on the page.
+- The behaviour lives in `ui/session.py`, which does not import Gradio and is tested directly. See [docs/ui.md](docs/ui.md).
+
 ### Agent layer
 - `contextcue.agent` (`[llm]` extra): an LLM and the OCC model on top of the engine, which the core never imports.
 - OCC appraisal with deterministic rules: consequences of events against the robot's goals (joy, distress, hope, fear), consequences for the user (happy-for, pity), actions against the robot's standards (pride, shame, admiration, reproach) and their compounds. Intensity from degree, goal priority and likelihood, mapped to the 32 Plutchik emotions and passed to the engine as the robot's emotion.
