@@ -53,7 +53,10 @@ Then appraise it from the robot's point of view, following the OCC model of emot
 - user_fortune: whether the event is good or bad for the user;
 - agent: who caused the event (user, robot or environment);
 - standards: whether the agent's action upholds or violates the robot's standards; judge only standards that are
-  about the actions of that agent ('about_actions_of').
+  about the actions of that agent ('about_actions_of'). Judge only a concrete action that the text describes
+  (taking or skipping a medicine, saying no, asking for help, breaking a promise). Expressing a feeling, or
+  something that others did, is not an action of the user: in that case leave standards empty. Do not judge the
+  user unless the text gives a clear reason; most situations need no judgement at all.
 How to choose the event type: when several fit, pick the most specific one, the one that names the cause of
 what the user feels (for example, missing family or friends is loneliness rather than generic sadness).
 How to fill goal_effects: list every goal the event bears on, not only the most obvious one; each event type

@@ -472,3 +472,9 @@ def test_a_standard_only_judges_its_own_agent() -> None:
         }
     )
     assert any("robot's actions" in p for p in _check_extraction(AgentConfig.from_seed())(bad))
+
+
+def test_extraction_prompt_limits_judgements_to_concrete_actions() -> None:
+    from contextcue.agent.steps import _EXTRACT_SYSTEM
+
+    assert "Expressing a feeling" in _EXTRACT_SYSTEM and "leave standards empty" in _EXTRACT_SYSTEM
