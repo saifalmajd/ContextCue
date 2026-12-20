@@ -152,7 +152,8 @@ feasible. Choose the one that best fits the situation, using the robot's OCC app
 stake, the user's fortune and the standards involved) and the user's emotion. Respect the user's right to decline.
 When the situation names a cause (a person, an activity, a need), prefer the candidate that addresses that cause
 over a generic distraction. Otherwise prefer the engine's ranking unless the appraisal gives a clear reason to
-choose differently. Write the rationale in {language}."""
+choose differently. Write the rationale in {language}, in plain words: name strategies, goals and
+emotions as a person would, not by their ids."""
 
 
 def _candidate_view(c: Candidate) -> dict[str, object]:

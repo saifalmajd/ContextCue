@@ -96,7 +96,7 @@ Busy or rate-limited answers (HTTP 429, 500, 503, 504) are retried after 2, 5 an
 | Gemini | `GEMINI_API_KEY` | `CONTEXTCUE_GEMINI_MODEL` (`gemini-3.5-flash-lite`) |
 | Groq (free tier, no card) | `GROQ_API_KEY` | `CONTEXTCUE_GROQ_MODEL` (`openai/gpt-oss-120b`) |
 | OpenRouter (free models) | `OPENROUTER_API_KEY` | `CONTEXTCUE_OPENROUTER_MODEL` (`openai/gpt-oss-20b:free`) |
-| Ollama (local, no limits) | none | `CONTEXTCUE_OLLAMA_MODEL` (`qwen2.5:7b`) |
+| Ollama (local, no limits) | none | `CONTEXTCUE_OLLAMA_MODEL` (`qwen3:8b`; Qwen3 runs without its reasoning phase, which makes it faster) |
 
 Without `CONTEXTCUE_LLM`, every provider with a key is used in the order of the table (Ollama only when its model variable is set). `CONTEXTCUE_LLM=groq,gemini` sets the order explicitly. The trace records which provider answered each call. Any other provider only needs the `LLMClient` protocol, a single `generate(task, system, prompt, json_mode)` method.
 

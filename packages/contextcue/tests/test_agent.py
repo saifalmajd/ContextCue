@@ -433,3 +433,20 @@ def test_thinking_blocks_are_removed() -> None:
 
     raw = '<think>\nThe user forgot the pill...\n</think>\n```json\n{"strategy": "x"}\n```'
     assert _strip_fences(raw) == '{"strategy": "x"}'
+
+
+def test_qwen3_runs_without_thinking() -> None:
+    client, _ = _mock_client([_ok("{}")])
+    assert client.no_think is False  # model "m"
+    from contextcue.agent import OpenAICompatibleClient
+
+    httpx = pytest.importorskip("httpx")
+    bodies: list[Any] = []
+
+    def handle(request: Any) -> Any:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={"choices": [{"message": {"content": "{}"}}]})
+
+    qwen = OpenAICompatibleClient("http://x/v1", "qwen3:8b", transport=httpx.MockTransport(handle))
+    qwen.generate("extract", "s", "hello", json_mode=True)
+    assert bodies[0]["messages"][1]["content"].endswith("/no_think")

@@ -265,6 +265,7 @@ class OpenAICompatibleClient:
         retry_delays: Sequence[float] = RETRY_DELAYS,
         transport: Any = None,
         sleep: Callable[[float], None] | None = None,
+        no_think: bool | None = None,
     ) -> None:
         import httpx
 
@@ -275,10 +276,15 @@ class OpenAICompatibleClient:
         self.temperature = temperature
         self.retry_delays = tuple(retry_delays)
         self._sleep = sleep
+        # Qwen3 reasons at length before answering unless told not to; our steps do not need it,
+        # and on a laptop it doubles the time of a turn.
+        self.no_think = model.lower().startswith("qwen3") if no_think is None else no_think
 
     def generate(self, task: str, system: str, prompt: str, *, json_mode: bool) -> str:
         import httpx
 
+        if self.no_think:
+            prompt = f"{prompt}\n/no_think"
         body: dict[str, Any] = {
             "model": self.model,
             "temperature": self.temperature,
@@ -337,7 +343,7 @@ PROVIDERS: dict[str, tuple[str, str | None, str, str]] = {
         "CONTEXTCUE_OPENROUTER_MODEL",
         "openai/gpt-oss-20b:free",
     ),
-    "ollama": ("http://localhost:11434/v1", None, "CONTEXTCUE_OLLAMA_MODEL", "qwen2.5:7b"),
+    "ollama": ("http://localhost:11434/v1", None, "CONTEXTCUE_OLLAMA_MODEL", "qwen3:8b"),
 }
 DEFAULT_ORDER = ("gemini", "groq", "openrouter", "ollama")
 
