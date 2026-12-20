@@ -300,7 +300,8 @@ Write 'reply' and 'explanation' in the language of 'user_said', so the user is a
 if 'user_said' is empty, write in {language}.
 'reply' is what you say to the user now: short (one to three sentences), kind, simple words, following the chosen
 strategy, never pushing an activity the user declined. 'explanation' tells the user, in the first person and in two
-or three sentences, why you acted this way. Use only the facts given; do not add new ones."""
+or three sentences, why you acted this way. Use only the facts given; do not add new ones. Do not assume the user's
+gender: avoid gendered words such as "cara" or "caro" unless the user's own words make it clear."""
 
 
 def narrate(
