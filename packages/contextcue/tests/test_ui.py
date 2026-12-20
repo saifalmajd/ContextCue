@@ -166,3 +166,13 @@ def test_gradio_app_builds() -> None:
     assert demo is not None
     labels = Labels()
     assert labels.updates("it") == []
+
+
+def test_provider_outage_message() -> None:
+    pytest.importorskip("gradio")
+    from contextcue.agent import LLMUnavailableError
+    from contextcue.ui.app import _error_message
+
+    assert "sovraccarico" in _error_message(LLMUnavailableError("busy", "503"), "it")
+    assert "limit" in _error_message(LLMUnavailableError("quota", "429"), "en")
+    assert _error_message(ValueError("x"), "en") == "Error: x"

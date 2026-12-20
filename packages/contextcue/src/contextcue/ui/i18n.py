@@ -103,6 +103,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "msg_already": "This experience was already in the graph (`{id}`).",
         "msg_error": "Error: {error}",
         "msg_empty": "Write something first.",
+        "msg_llm_busy": "Gemini is overloaded right now (I already retried a few times). Wait a minute and press "
+        "Send again, or pick another model in the Robot profile.",
+        "msg_llm_quota": "The Gemini key has reached its limit (requests per minute or per day). Wait a minute; "
+        "if it keeps happening, the daily limit is used up.",
         # trace
         "h_reading": "Reading of the situation (LLM)",
         "h_appraisal": "OCC appraisal",
@@ -224,6 +228,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "msg_already": "Questa esperienza era già nel grafo (`{id}`).",
         "msg_error": "Errore: {error}",
         "msg_empty": "Scrivi prima qualcosa.",
+        "msg_llm_busy": "Gemini in questo momento è sovraccarico (ho già riprovato qualche volta). Aspetta un minuto e "
+        "premi di nuovo Invia, oppure scegli un altro modello nel Profilo del robot.",
+        "msg_llm_quota": "La chiave di Gemini ha raggiunto il limite (richieste al minuto o al giorno). Aspetta un "
+        "minuto; se continua, è finito il limite giornaliero.",
         "h_reading": "Lettura della situazione (LLM)",
         "h_appraisal": "Valutazione OCC",
         "h_robot_emotion": "Emozione del robot",

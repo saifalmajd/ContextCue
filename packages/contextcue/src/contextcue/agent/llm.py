@@ -20,7 +20,8 @@ from __future__ import annotations
 import json
 import os
 import re
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol, TypeVar, runtime_checkable
 
@@ -34,6 +35,50 @@ T = TypeVar("T", bound=BaseModel)
 
 class LLMOutputError(RuntimeError):
     """The model did not return valid JSON for the expected schema, even after a retry."""
+
+
+class LLMUnavailableError(RuntimeError):
+    """The provider could not answer, even after waiting and retrying.
+
+    ``kind`` is ``"busy"`` when the model is overloaded or the service failed
+    (HTTP 500, 503, 504) and ``"quota"`` when the key hit its rate or daily limit
+    (HTTP 429).
+    """
+
+    def __init__(self, kind: str, detail: str) -> None:
+        super().__init__(f"{kind}: {detail}")
+        self.kind = kind
+        self.detail = detail
+
+
+#: HTTP codes worth retrying, and what they mean for the user.
+RETRYABLE = {429: "quota", 500: "busy", 503: "busy", 504: "busy"}
+#: Seconds to wait before each retry.
+RETRY_DELAYS = (2.0, 5.0, 10.0)
+
+
+def call_with_retries(
+    fn: Callable[[], str],
+    delays: Sequence[float] = RETRY_DELAYS,
+    sleep: Callable[[float], None] | None = None,
+) -> str:
+    """Call ``fn``; on a retryable provider error wait and try again, up to ``len(delays)`` more times.
+
+    Errors are recognised by their ``code`` attribute (as in ``google.genai.errors.APIError``).
+    Other errors go through unchanged.
+    """
+    wait = sleep or time.sleep
+    for attempt in range(len(delays) + 1):
+        try:
+            return fn()
+        except Exception as err:
+            code = getattr(err, "code", None)
+            if code not in RETRYABLE:
+                raise
+            if attempt == len(delays):
+                raise LLMUnavailableError(RETRYABLE[code], str(err)) from err
+            wait(delays[attempt])
+    raise AssertionError("unreachable")  # pragma: no cover
 
 
 @runtime_checkable
@@ -147,8 +192,12 @@ class GeminiClient:
             temperature=self.temperature,
             response_mime_type="application/json" if json_mode else "text/plain",
         )
-        response = self._client.models.generate_content(model=self.model, contents=prompt, config=config)
-        return response.text or ""
+
+        def call() -> str:
+            response = self._client.models.generate_content(model=self.model, contents=prompt, config=config)
+            return response.text or ""
+
+        return call_with_retries(call)
 
 
 Handler = Callable[[str, str, str], "str | dict[str, Any]"]

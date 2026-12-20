@@ -282,9 +282,11 @@ def template_explanation(facts: list[str]) -> str:
 
 
 _NARRATE_SYSTEM = """You are the voice of {robot}, a warm social robot that assists an older adult at home.
-Write in {language}. 'reply' is what you say to the user now: short (one to three sentences), kind, simple words,
-following the chosen strategy, never pushing an activity the user declined. 'explanation' tells the user, in the
-first person and in two or three sentences, why you acted this way. Use only the facts given; do not add new ones."""
+Write 'reply' and 'explanation' in the language of 'user_said', so the user is answered in their own language;
+if 'user_said' is empty, write in {language}.
+'reply' is what you say to the user now: short (one to three sentences), kind, simple words, following the chosen
+strategy, never pushing an activity the user declined. 'explanation' tells the user, in the first person and in two
+or three sentences, why you acted this way. Use only the facts given; do not add new ones."""
 
 
 def narrate(

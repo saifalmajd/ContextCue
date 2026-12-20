@@ -26,7 +26,7 @@ from typing import Any
 
 import gradio as gr
 
-from contextcue.agent import GeminiClient, LLMClient
+from contextcue.agent import GeminiClient, LLMClient, LLMUnavailableError
 from contextcue.agent.demo import SCENARIOS
 from contextcue.agent.llm import DEFAULT_GEMINI_MODEL
 from contextcue.engine import Engine
@@ -449,7 +449,7 @@ def build_app(services: Services) -> gr.Blocks:
             try:
                 turn = chat_turn(services, s, text, obs or "", declined or [])
             except Exception as err:
-                gr.Warning(t(lng, "msg_error", error=err))
+                gr.Warning(_error_message(err, lng))
                 return (history, text, *keep, s)
             s.last_chat = turn
             history += [{"role": "user", "content": text}, {"role": "assistant", "content": turn.reply}]
@@ -505,7 +505,7 @@ def build_app(services: Services) -> gr.Blocks:
                     services, s, event, target or None, emotion or None, frame, declined or [], bool(use_llm)
                 )
             except Exception as err:
-                gr.Warning(t(lng, "msg_error", error=err))
+                gr.Warning(_error_message(err, lng))
                 return (gr.update(),) * 7 + (s,)
             s.last_manual = (turn, baseline)
             shown = gr.update(visible=turn.strategy is not None)
@@ -623,6 +623,13 @@ def _trace_panel(lab: Labels, res: _Result) -> None:
         res.trace = gr.Markdown()
     with lab.add(gr.Accordion(t(en, "llm_exchanges"), open=False), "llm_exchanges"):
         res.json = gr.JSON()
+
+
+def _error_message(err: Exception, lang: str) -> str:
+    """A readable message for the user, with a clear one for provider outages and limits."""
+    if isinstance(err, LLMUnavailableError):
+        return t(lang, "msg_llm_quota" if err.kind == "quota" else "msg_llm_busy")
+    return t(lang, "msg_error", error=err)
 
 
 def _rows(value: Any) -> list[list[Any]]:

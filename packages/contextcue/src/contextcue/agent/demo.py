@@ -146,7 +146,7 @@ def scripted_llm() -> ScriptedLLM:
 
     def handler(task: str, system: str, prompt: str) -> dict[str, Any]:
         s = find(prompt)
-        italian = "in Italian" in system
+        italian = (s.text_it in prompt) if task == "narrate" else ("in Italian" in system)
         if task == "extract":
             return {**s.extraction, "reading": s.reading_it} if italian else s.extraction
         if task == "select":
