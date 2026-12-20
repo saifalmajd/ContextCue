@@ -22,7 +22,7 @@ from contextcue.agent import (
 )
 from contextcue.agent.appraisal import DEFAULT_STANDARDS, TIE_ORDER, level
 from contextcue.agent.cli import main as agent_main
-from contextcue.agent.steps import shortlist
+from contextcue.agent.steps import Extraction, shortlist
 
 GOALS = {"goal_well_being": "high", "goal_autonomy": "high", "goal_social_engagement": "medium"}
 
@@ -83,13 +83,15 @@ def test_fortunes_of_the_user() -> None:
 
 
 def test_attribution_depends_on_the_agent() -> None:
-    praise = [{"standard": "respect_user_autonomy", "verdict": "upholds"}]
-    blame = [{"standard": "robot_keeps_commitments", "verdict": "violates"}]
-    assert _types(_appraise(agent="user", standards=praise)) == ["admiration"]
-    assert _types(_appraise(agent="robot", standards=praise)) == ["pride"]
-    assert _types(_appraise(agent="user", standards=blame)) == ["reproach"]
-    assert _types(_appraise(agent="robot", standards=blame)) == ["shame"]
-    nobody = _appraise(agent="environment", standards=praise)
+    user_praise = [{"standard": "respect_user_autonomy", "verdict": "upholds"}]
+    user_blame = [{"standard": "user_cares_for_health", "verdict": "violates"}]
+    robot_praise = [{"standard": "robot_keeps_commitments", "verdict": "upholds"}]
+    robot_blame = [{"standard": "robot_keeps_commitments", "verdict": "violates"}]
+    assert _types(_appraise(agent="user", standards=user_praise)) == ["admiration"]
+    assert _types(_appraise(agent="robot", standards=robot_praise)) == ["pride"]
+    assert _types(_appraise(agent="user", standards=user_blame)) == ["reproach"]
+    assert _types(_appraise(agent="robot", standards=robot_blame)) == ["shame"]
+    nobody = _appraise(agent="environment", standards=user_praise)
     assert _types(nobody) == [] and "no agent" in nobody.notes[0]
 
 
@@ -105,7 +107,9 @@ def test_attribution_depends_on_the_agent() -> None:
 def test_compounds(agent: str, verdict: str, effect: str, compound: str) -> None:
     r = _appraise(
         agent=agent,
-        standards=[{"standard": "robot_respects_user", "verdict": verdict}],
+        standards=[
+            {"standard": "robot_keeps_commitments" if agent == "robot" else "user_cares_for_health", "verdict": verdict}
+        ],
         goal_effects=[{"goal": "goal_well_being", "effect": effect}],
     )
     assert r.dominant.type == compound  # ties go to the compound, which contains its parts
@@ -450,3 +454,21 @@ def test_qwen3_runs_without_thinking() -> None:
     qwen = OpenAICompatibleClient("http://x/v1", "qwen3:8b", transport=httpx.MockTransport(handle))
     qwen.generate("extract", "s", "hello", json_mode=True)
     assert bodies[0]["messages"][1]["content"].endswith("/no_think")
+
+
+def test_a_standard_only_judges_its_own_agent() -> None:
+    # "The robot respects the user" says nothing about an action of the user.
+    r = _appraise(agent="user", standards=[{"standard": "robot_respects_user", "verdict": "upholds"}])
+    assert r.emotions == [] and "robot's actions" in r.notes[0]
+    from contextcue.agent.steps import _check_extraction
+
+    bad = Extraction.model_validate(
+        {
+            **EXTRACTION,
+            "appraisal": {
+                "agent": "user",
+                "standards": [{"standard": "robot_keeps_commitments", "verdict": "violates"}],
+            },
+        }
+    )
+    assert any("robot's actions" in p for p in _check_extraction(AgentConfig.from_seed())(bad))

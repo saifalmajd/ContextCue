@@ -197,7 +197,8 @@ def apply_profile(
         if not sid:
             continue
         try:
-            standards.append(Standard(id=sid, description=desc or sid))
+            known = {x.id: x.applies_to for x in session.config.standards}
+            standards.append(Standard(id=sid, description=desc or sid, applies_to=known.get(sid, "any")))
         except Exception as err:  # pydantic gives a long message; keep it short
             raise ValueError(f"standard id {sid!r} must be lower_snake_case") from err
     session.config = session.config.model_copy(
