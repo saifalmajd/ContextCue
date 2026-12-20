@@ -7,6 +7,8 @@ from typing import Any
 
 import pytest
 
+pytest.importorskip("numpy", reason="the robot tests need the [ui] or [voice] extra")
+
 from contextcue import Engine, MemoryStore
 from contextcue.agent.demo import scripted_llm
 from contextcue.robot import (

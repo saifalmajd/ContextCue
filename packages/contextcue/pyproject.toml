@@ -34,7 +34,7 @@ dependencies = [
 server = ["fastapi>=0.115,<1", "uvicorn>=0.30,<1"]
 mcp = ["mcp>=1.10,<3"]
 llm = ["google-genai>=1.0,<4", "httpx>=0.27"]
-ui = ["gradio>=5,<7", "google-genai>=1.0,<4", "httpx>=0.27"]
+ui = ["gradio>=5,<7", "google-genai>=1.0,<4", "httpx>=0.27", "numpy>=1.24"]
 # Local speech recognition for the voice interface (no key, no paid service). Speech output uses the
 # operating system's voice; without the extra, the interface uses the simulated recogniser.
 voice = ["faster-whisper>=1.0,<2", "numpy>=1.24"]
@@ -76,6 +76,9 @@ markers = ["neo4j: needs a running Neo4j; set CONTEXTCUE_NEO4J_URI to run"]
 [tool.coverage.run]
 source = ["contextcue"]
 branch = true
+# Gradio layout and event wiring only: the interface logic lives in ui/session.py, which is
+# tested; the page itself is checked by hand and through its API (see docs/testing.md).
+omit = ["*/contextcue/ui/app.py"]
 
 [tool.coverage.report]
 show_missing = true

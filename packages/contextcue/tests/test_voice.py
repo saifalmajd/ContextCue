@@ -10,8 +10,11 @@ import time
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 import pytest
+
+pytest.importorskip("numpy", reason="the voice tests need the [ui] or [voice] extra")
+
+import numpy as np
 
 from contextcue import Engine, MemoryStore
 from contextcue.agent import LLMUnavailableError

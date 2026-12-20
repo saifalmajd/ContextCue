@@ -53,7 +53,7 @@ class AudioClip:
         dtype = {1: np.uint8, 2: np.int16, 4: np.int32}.get(width)
         if dtype is None:
             raise ValueError(f"unsupported WAV sample width: {width} bytes")
-        arr = np.frombuffer(raw, dtype=dtype)
+        arr: np.ndarray = np.frombuffer(raw, dtype=dtype)  # 1-D, or 2-D after the reshape below
         if channels > 1:
             arr = arr.reshape(-1, channels)
         return cls.from_array(rate, arr)

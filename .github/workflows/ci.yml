@@ -45,7 +45,7 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[server,mcp,dev]"
+          pip install -e ".[server,mcp,ui,dev]"
       - name: Lint
         run: |
           ruff check src tests scripts

@@ -14,7 +14,7 @@ Thank you for helping. This guide covers how to set up, what we check, and the r
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
-pip install -e "packages/contextcue[server,mcp,dev]"
+pip install -e "packages/contextcue[server,mcp,ui,dev]"
 docker compose up -d neo4j                 # for the Neo4j tests
 ```
 
