@@ -426,3 +426,10 @@ def test_llm_from_env_builds_the_chain() -> None:
     assert isinstance(local, FallbackLLM) and [c.name.split(":")[0] for c in local.clients] == ["groq", "ollama"]
     with pytest.raises(ValueError):
         llm_from_env(env={"CONTEXTCUE_LLM": "chatgpt"})
+
+
+def test_thinking_blocks_are_removed() -> None:
+    from contextcue.agent.llm import _strip_fences
+
+    raw = '<think>\nThe user forgot the pill...\n</think>\n```json\n{"strategy": "x"}\n```'
+    assert _strip_fences(raw) == '{"strategy": "x"}'

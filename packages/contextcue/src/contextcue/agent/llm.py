@@ -112,8 +112,14 @@ class CallLog:
     calls: list[LLMCall] = field(default_factory=list)
 
 
+def _strip_thinking(text: str) -> str:
+    """Remove the reasoning block that thinking models (Qwen3, DeepSeek-R1 on Ollama) put before the answer."""
+    return re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
+
+
 def _strip_fences(text: str) -> str:
-    """Remove a Markdown code fence around a JSON answer, if the model added one."""
+    """Remove a reasoning block and a Markdown code fence around a JSON answer, if the model added them."""
+    text = _strip_thinking(text)
     match = re.search(r"```(?:json)?\s*(.*?)```", text, flags=re.DOTALL)
     return match.group(1).strip() if match else text.strip()
 
@@ -167,7 +173,7 @@ def ask_text(llm: LLMClient, task: str, system: str, prompt: str, log: CallLog |
     raw = llm.generate(task, system, prompt, json_mode=False)
     if log is not None:
         log.calls.append(LLMCall(task, prompt, raw, 1, _provider(llm)))
-    return raw.strip()
+    return _strip_thinking(raw)
 
 
 class GeminiClient:
