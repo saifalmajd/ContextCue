@@ -35,12 +35,15 @@ Measured on 2026-12-20 on an Apple M1 Max, Python 3.11.15, Gradio 6.34, Neo4j 5 
 
 | Check | Result |
 |---|---|
-| `pytest` with Neo4j | **334 passed**, 0 skipped, 65 s |
+| `pytest` with Neo4j | **334 passed**, 0 skipped, 36 s |
+| CI's install (`[server,mcp,ui,dev]`), Python 3.11 and 3.13, with Neo4j | 331 passed, 3 skipped (local Whisper), coverage 90.9% against the 90% gate; lint, `mypy` and the demo step pass on both. Python 3.12 was not available locally |
+| Without `[ui]` (`[server,mcp,dev]`) | 286 passed, 6 skipped: the voice, robot and interface tests skip because numpy or Gradio is missing |
 | `pytest` without Neo4j, without `[mcp]` | 233 passed, 88 skipped |
-| Line and branch coverage of `contextcue` | 88% (the voice and robot packages 66–100%; the desktop audio paths need hardware) |
+| Line and branch coverage of `contextcue` | 91.6% (the voice and robot packages 66–100%; the desktop audio paths need hardware). `ui/app.py`, the Gradio layout and event wiring, is left out of the total: its logic is in the tested `ui/session.py`, and the page is checked by hand and through its API. Counting it, the total is 88% |
 | `ruff check`, `ruff format --check`, `mypy --strict` | clean (45 source files) |
 | TypeScript client | 15 passed, 1 skipped (the live-server integration test, which runs when `CONTEXTCUE_URL` is set) |
 | README voice quickstart, fresh clone and venv (Python 3.11) | install 32 s; `contextcue-robot` turns with local Whisper: both clips heard correctly, safe stop done, exit 0; `contextcue-ui` answered 200 and a spoken Italian clip came back as a video-call suggestion with an Italian reply |
+| README robot command with `--stt simulated`, offline (`HF_HUB_OFFLINE=1`, empty model cache) | both turns ok, safe stop done, exit 0. The same without `--stt simulated` ends each turn as `stt_failed` with a spoken "could you say it again" and the safe stop, because Whisper's model is not cached |
 | Wheel in a fresh Python 3.13 venv with `[ui]` only | `contextcue-robot` and `contextcue-ui` run, on the simulated recogniser, labelled as such |
 | Server image (`docker compose build server`) | builds; `POST /v1/decide` with `active_interests` chose `suggest_gardening`, `interest_source: context` |
 

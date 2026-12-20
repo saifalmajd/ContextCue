@@ -33,7 +33,7 @@ pip install build twine
 cd packages/contextcue && rm -rf dist && python -m build && twine check dist/*
 unzip -l dist/*.whl | grep voice/samples                 # the seven test clips must be in the wheel
 cd ../contextcue-js && npm ci && npm test && npm pack     # contextcue-client-<version>.tgz
-docker compose build server                              # the server image
+cd ../.. && docker compose build server                  # the server image
 ```
 
 Then install the wheel alone in a fresh environment and run the offline demo, which needs no key, no microphone and no network:
@@ -41,7 +41,7 @@ Then install the wheel alone in a fresh environment and run the offline demo, wh
 ```bash
 python3 -m venv /tmp/cc-check && . /tmp/cc-check/bin/activate
 pip install "packages/contextcue/dist/contextcue-<version>-py3-none-any.whl[ui]"
-contextcue-robot --offline-demo --yes --sample pill_it --sample gardening_en --states low_battery
+contextcue-robot --offline-demo --stt simulated --yes --sample pill_it --sample gardening_en --states low_battery
 contextcue-ui --store memory --offline-demo        # http://127.0.0.1:7860
 ```
 
@@ -54,7 +54,7 @@ ContextCue is meant to run **next to the robot, on one machine or a private netw
 | What | How |
 |---|---|
 | Engine and HTTP API | `docker compose up -d --build --wait`, then `docker compose exec server contextcue seed`. Both services bind to 127.0.0.1. Set `CONTEXTCUE_API_TOKEN` before exposing the API to anything else, and turn Neo4j authentication on (`NEO4J_AUTH`, then `CONTEXTCUE_NEO4J_USER` and `CONTEXTCUE_NEO4J_PASSWORD`) |
-| Interface with voice | On the computer with the microphone and speaker: `pip install "contextcue[ui,voice]"`, then `contextcue-ui --store neo4j` (or `--store memory`). The browser needs a secure origin for the microphone: 127.0.0.1 works, a remote address needs HTTPS in front of it |
+| Interface with voice | On the computer with the microphone and speaker, install the wheel with `[ui,voice]` (or `contextcue[ui,voice]` from PyPI once it is published), then `contextcue-ui --store neo4j` (or `--store memory`). The browser needs a secure origin for the microphone: 127.0.0.1 works, a remote address needs HTTPS in front of it |
 | Robot runner | `contextcue-robot --adapter desktop ...` today; a robot-specific adapter once the robot is confirmed (see [voice.md](voice.md)). Always with an operator present |
 | LLM keys | from the environment of the process that needs them (`GEMINI_API_KEY`, ...), never in files of the repository or in images |
 

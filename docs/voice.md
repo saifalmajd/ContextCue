@@ -116,4 +116,4 @@ These are waiting for confirmation and are not guessed in the code:
 - the target robot model, its SDK and how we get access;
 - whether Gemini and the deterministic-plus-LLM design are accepted as they are;
 - changes to the ontology (a Standard class, user-side classes);
-- the deadline and the hand-in format.
+- the target date and the form of the first release.

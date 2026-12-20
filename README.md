@@ -61,10 +61,10 @@ pip install -e "packages/contextcue[ui,llm,voice]"
 contextcue-ui --store memory --offline-demo --stt simulated
 
 # The same turn for a robot, from the terminal (simulated robot)
-contextcue-robot --offline-demo --yes --sample pill_it --sample gardening_en --states low_battery
+contextcue-robot --offline-demo --stt simulated --yes --sample pill_it --sample gardening_en --states low_battery
 ```
 
-`--offline-demo` replaces the LLM with a scripted one that knows the three demo sentences, and `--stt simulated` recognises the bundled test clips. Both are labelled as simulated on the page. Leave `--stt` out to use local Whisper, which also understands your own voice in English or Italian. Without `[voice]`, the page falls back to the simulated recogniser on its own. The full walkthrough is in [docs/demo.md](docs/demo.md).
+`--offline-demo` replaces the LLM with a scripted one that knows the three demo sentences, and `--stt simulated` recognises the bundled test clips. Both are labelled as simulated on the page. Leave `--stt` out to use local Whisper, which also understands your own voice in English or Italian; its first use downloads the model (about 140 MB) once, so do that before a demo. Without `[voice]`, the page falls back to the simulated recogniser on its own. The full walkthrough is in [docs/demo.md](docs/demo.md).
 
 <p align="center"><img src="docs/assets/voice-turn.png" alt="The Conversation tab after a spoken turn: the transcript, the robot's spoken reply with its audio player, and the decision with its trace" width="900"></p>
 
@@ -110,7 +110,7 @@ The interactive API docs are at <http://127.0.0.1:8000/docs>, and the Neo4j brow
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
-pip install -e "packages/contextcue[server,mcp,dev]"
+pip install -e "packages/contextcue[server,mcp,ui,dev]"
 cd packages/contextcue
 pytest                                                   # in-memory store only
 CONTEXTCUE_NEO4J_URI=bolt://127.0.0.1:7687 pytest        # plus every Neo4j test
@@ -314,7 +314,7 @@ The numbers below were measured with [`scripts/measure.py`](scripts/measure.py) 
 | HTTP `POST /v1/decide` (Docker), p50 / p95 | 15.5 / 41.03 ms |
 | Constraint sweep: 5,940 contexts (all events × 10 emotions × state sets × declined sets) | **0** hard-constraint violations in the chosen strategy |
 | Determinism | byte-identical decisions across repeated calls, fresh stores, permuted input lists, and Neo4j versus in-memory |
-| Test suite | 334 pytest tests with Neo4j and every extra, 15 TypeScript tests; **88%** line and branch coverage of the `contextcue` package, which now includes the interface, voice and robot code (see [docs/testing.md](docs/testing.md)) |
+| Test suite | 334 pytest tests with Neo4j and every extra, 15 TypeScript tests; **91%** line and branch coverage of the `contextcue` package, including the voice and robot code. The Gradio layout file is left out of the total; its logic is tested through `ui/session.py` (see [docs/testing.md](docs/testing.md)) |
 
 The paper reports graph queries below 20 ms. Each ContextCue query is well under that; a whole decision issues about ten of them. These are correctness and latency checks on synthetic data. They say nothing about whether the chosen strategies help real people. See the limitations below.
 

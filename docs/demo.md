@@ -45,6 +45,7 @@ Still on the Conversation tab, under **Speak to the robot**:
 
 ```bash
 contextcue-ui --store memory --offline-demo --stt whisper    # needs the [voice] extra; Whisper runs on this computer
+                                                            # its first use downloads the model (about 140 MB): do it once before the demo
 ```
 
 With `--offline-demo` the scripted LLM still only understands the three sentences, but it tolerates the small differences of real recognition. With a configured LLM (below), anything can be said.
