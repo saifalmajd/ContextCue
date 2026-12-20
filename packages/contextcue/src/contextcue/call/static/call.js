@@ -24,10 +24,22 @@ const TEXT = {
     privacy: "The microphone is on only during a call. Nothing you say is recorded or saved; the robot remembers " +
       "the last few exchanges until you end the call.",
     hosted: " What you say is sent as text to the language model's provider.",
-    mute: "Mute", unmute: "Unmute", end: "End call", tabGeneral: "General", tabReply: "Last reply",
+    mute: "Mute", unmute: "Unmute", end: "End call", tabGeneral: "General", tabReply: "Reply",
     tabRobot: "Robot", tabAbout: "About", captionsNote: "Show what you and Aria say", privacyTitle: "Privacy",
     footnote: "Aria can get things wrong. The robot's own rules always have the last word.",
-    said: "Aria said", you: "You said",
+    said: "Aria said", you: "You said", tabModel: "Model",
+    modelNote: "Who writes Aria's words. The robot's rules decide what she may suggest, whichever model you pick.",
+    modelTitle: "Model", localOnly: "Nothing you say leaves this computer.",
+    sentTo: (who) => `What you say is sent as text to ${who}.`, unavailable: "Not set up",
+    providers: {
+      demo: ["Offline demo", "Scripted replies for three situations and small talk."],
+      claude: ["Claude, with your Claude Code login", "Uses your Claude subscription through the claude command."],
+      anthropic: ["Claude API", "Billed to your API key or ant login."],
+      gemini: ["Gemini", "Google's API, with your key."],
+      groq: ["Groq", "Open models on Groq, with your key."],
+      openrouter: ["OpenRouter", "Models on OpenRouter, with your key."],
+      ollama: ["Ollama", "A model running on this computer."],
+    },
   },
   it: {
     start: "Inizia la chiamata", tapToTalk: "Tocchi per parlare", listening: "In ascolto", hearing: "In ascolto",
@@ -51,10 +63,22 @@ const TEXT = {
     privacy: "Il microfono è acceso solo durante la chiamata. Nulla di ciò che dice viene registrato o salvato; " +
       "il robot ricorda gli ultimi scambi finché non termina la chiamata.",
     hosted: " Ciò che dice viene inviato come testo al fornitore del modello linguistico.",
-    mute: "Silenzia", unmute: "Riattiva", end: "Termina", tabGeneral: "Generale", tabReply: "Ultima risposta",
+    mute: "Silenzia", unmute: "Riattiva", end: "Termina", tabGeneral: "Generale", tabReply: "Risposta",
     tabRobot: "Robot", tabAbout: "Info", captionsNote: "Mostra ciò che dite Lei e Aria", privacyTitle: "Privacy",
     footnote: "Aria può sbagliare. Le regole del robot hanno sempre l'ultima parola.",
-    said: "Aria ha detto", you: "Lei ha detto",
+    said: "Aria ha detto", you: "Lei ha detto", tabModel: "Modello",
+    modelNote: "Chi scrive le parole di Aria. Le regole del robot decidono cosa può proporre, con qualunque modello.",
+    modelTitle: "Modello", localOnly: "Nulla di ciò che dice lascia questo computer.",
+    sentTo: (who) => `Ciò che dice viene inviato come testo a ${who}.`, unavailable: "Non configurato",
+    providers: {
+      demo: ["Demo offline", "Risposte preimpostate per tre situazioni e due chiacchiere."],
+      claude: ["Claude, con l'accesso di Claude Code", "Usa il Suo abbonamento Claude tramite il comando claude."],
+      anthropic: ["Claude API", "Addebitato alla Sua chiave API o all'accesso ant."],
+      gemini: ["Gemini", "L'API di Google, con la Sua chiave."],
+      groq: ["Groq", "Modelli aperti su Groq, con la Sua chiave."],
+      openrouter: ["OpenRouter", "Modelli su OpenRouter, con la Sua chiave."],
+      ollama: ["Ollama", "Un modello in esecuzione su questo computer."],
+    },
   },
 };
 
@@ -64,7 +88,9 @@ const state = {
   stream: null, node: null, sources: [], playEnd: 0, replyDone: true, dropping: false, gen: 0,
   decode: Promise.resolve(), level: 0, detail: null, vadPausedUntil: 0, pending: null, captions: false,
   started: 0, states: null, preset: "graph", you: "", robot: "", notice: "", tab: "general", saved: "",
+  model: localStorage.getItem("contextcue.model"), flags: null,
 };
+const COMPANY = { claude: "Anthropic", anthropic: "Anthropic", gemini: "Google", groq: "Groq", openrouter: "OpenRouter" };
 const t = (key) => TEXT[state.lang][key];
 const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
@@ -89,7 +115,7 @@ function render() {
   $("mute-button").setAttribute("aria-pressed", String(state.muted));
   $("captions-toggle").checked = state.captions;
   $("demo-tag").textContent = t("demo");
-  $("demo-tag").hidden = !(state.info && state.info.llm_scripted);
+  $("demo-tag").hidden = !flags().scripted;
   $("footnote").textContent = t("footnote");
   renderTabs();
   renderSub();
@@ -97,6 +123,67 @@ function render() {
   renderInfo();
   renderReply();
   renderRobot();
+  renderModels();
+}
+
+// The model this call uses, and what that means for the page: scripted replies, words leaving the computer.
+function flags() {
+  if (state.flags) return state.flags;
+  const info = state.info || {};
+  return { model: info.model, scripted: Boolean(info.llm_scripted), hosted: Boolean(info.llm_hosted) };
+}
+
+function providerOf(spec) { return spec ? String(spec).split(":")[0] : ""; }
+
+function modelLabel(m) { return m === "scripted" ? "Scripted" : (/^[a-z]+$/.test(m) ? cap(m) : m); }
+
+function privacyLine() {
+  const f = flags();
+  const who = COMPANY[providerOf(f.model)];
+  return f.hosted && who ? t("sentTo")(who) : t("localOnly");
+}
+
+function renderModels() {
+  const info = state.info;
+  const list = $("provider-list");
+  const chips = $("model-chips");
+  list.replaceChildren();
+  chips.replaceChildren();
+  if (!info || !info.providers) return;
+  const current = flags().model || "";
+  const active = providerOf(current);
+  for (const p of info.providers) {
+    const [title, sub] = t("providers")[p.id] || [p.id, ""];
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "option";
+    b.disabled = !p.available;
+    b.setAttribute("aria-pressed", String(p.id === active));
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    const text = document.createElement("span");
+    text.className = "stack";
+    const strong = document.createElement("span");
+    strong.textContent = title;
+    const small = document.createElement("small");
+    small.textContent = p.available ? sub : `${t("unavailable")}: ${p.needs}`;
+    text.append(strong, small);
+    b.append(dot, text);
+    b.addEventListener("click", () => {
+      if (p.id === active) return;
+      applySettings({ model: p.id === "demo" ? "demo" : `${p.id}:${p.models[0]}` });
+    });
+    list.append(b);
+  }
+  const chosen = info.providers.find((p) => p.id === active);
+  $("model-chips").previousElementSibling.hidden = !chosen || chosen.models.length < 2;
+  if (chosen && chosen.models.length > 1) {
+    for (const m of chosen.models) {
+      const spec = `${chosen.id}:${m}`;
+      chips.append(chip(modelLabel(m), spec === current, () => applySettings({ model: spec })));
+    }
+  }
+  $("model-privacy").textContent = privacyLine();
 }
 
 function renderTabs() {
@@ -154,10 +241,11 @@ function renderInfo() {
     div.append(a, b);
     list.append(div);
   };
-  row(t("llm"), info.llm_scripted ? t("scripted") : info.llm || t("none"), info.llm_scripted);
+  const f = flags();
+  row(t("llm"), f.scripted ? t("scripted") : f.model || info.llm || t("none"), f.scripted);
   row(t("recognition"), info.stt_simulated ? `${t("simulated")} (${info.stt})` : info.stt || t("none"), info.stt_simulated);
   row(t("voice"), info.tts_simulated ? `${t("simulated")} (${info.tts})` : info.tts || t("none"), info.tts_simulated);
-  $("privacy").textContent = t("privacy") + (info.llm_hosted ? t("hosted") : "");
+  $("privacy").textContent = `${t("privacy")} ${privacyLine()}`;
   $("console-link").hidden = !info.console;
   const clips = $("clip-list");
   clips.replaceChildren();
@@ -264,6 +352,7 @@ function renderRobot() {
 async function loadInfo() {
   try { state.info = await (await fetch("api/info")).json(); } catch { state.info = null; }
   render();
+  if (state.model) connect();  // a model picked on an earlier visit: the server confirms it, or says which it uses
 }
 
 function ensureAudio() {
@@ -286,8 +375,8 @@ function connect() {
   ws.binaryType = "arraybuffer";
   ws.addEventListener("open", () => {
     ws.send(JSON.stringify({ type: "hello", language: state.lang }));
-    if (state.states !== null || state.preset !== "graph") {
-      ws.send(JSON.stringify({ type: "settings", states: state.states, preset: state.preset }));
+    if (state.states !== null || state.preset !== "graph" || state.model) {
+      ws.send(JSON.stringify({ type: "settings", states: state.states, preset: state.preset, model: state.model }));
     }
   });
   ws.addEventListener("message", onMessage);
@@ -305,8 +394,13 @@ function send(obj) {
 function applySettings(change) {
   if ("states" in change) state.states = change.states;
   if ("preset" in change) state.preset = change.preset;
+  if ("model" in change) {
+    state.model = change.model;
+    localStorage.setItem("contextcue.model", change.model);
+  }
   renderRobot();
-  if (state.ws && state.ws.readyState <= 1) send({ type: "settings", states: state.states, preset: state.preset });
+  // the server confirms (and may refuse) a model: until then the page shows the choice
+  send({ type: "settings", states: state.states, preset: state.preset, model: state.model });
 }
 
 function onMessage(ev) {
@@ -339,7 +433,9 @@ function onMessage(ev) {
     case "settings":
       state.states = state.states === null ? null : msg.states;
       state.preset = msg.preset;
-      renderRobot();
+      state.flags = { model: msg.model, scripted: Boolean(msg.llm_scripted), hosted: Boolean(msg.llm_hosted) };
+      if (msg.model) { state.model = msg.model; localStorage.setItem("contextcue.model", msg.model); }
+      render();
       break;
     case "notice":
       state.saved = msg.text;
@@ -561,6 +657,11 @@ function toPcm16k(input, rate) {
 const orb = $("orb");
 const g = orb.getContext("2d");
 const look = { amp: 0.004, speed: 1, scale: 1, energy: 0, ring: 0, shade: 0 };
+// Rings leave the circle while Aria talks, grow, and fade away. Each: [birth time, strength].
+const rings = [];
+let lastRing = 0;
+const RING_LIFE = 2400;  // ms
+const RING_EVERY = 520;  // ms between rings at full voice
 const outBuf = new Uint8Array(256);
 const WAVES = [[2, 0.9, 1.0], [3, 0.6, -1.3], [5, 0.35, 1.7], [7, 0.18, -2.3]];  // [lobes, weight, speed]
 const INK = [51, 51, 54];
@@ -626,10 +727,28 @@ function draw(now) {
   fitCanvas();
   const size = orb.width;
   const c = size / 2;
-  const r = size * 0.36 * (reduce ? 1 : look.scale);
+  const base = size * 0.25;  // the circle; the rest of the canvas is room for the rings
+  const r = base * (reduce ? 1 : look.scale);
   const [R, G, B] = INK.map((v, i) => Math.round(v + (MUTED[i] - v) * look.shade));
   g.clearRect(0, 0, size, size);
   g.fillStyle = `rgb(${R}, ${G}, ${B})`;
+  g.strokeStyle = `rgb(${R}, ${G}, ${B})`;
+  const talking = phase === "speaking" && !reduce;
+  if (talking && look.energy > 0.04 && now - lastRing > RING_EVERY / Math.min(1.6, 0.6 + look.energy)) {
+    rings.push([now, Math.min(1, 0.45 + look.energy)]);
+    lastRing = now;
+  }
+  for (let i = rings.length - 1; i >= 0; i--) {
+    const [born, strength] = rings[i];
+    const age = (now - born) / RING_LIFE;
+    if (age >= 1) { rings.splice(i, 1); continue; }
+    const ease = 1 - (1 - age) * (1 - age);  // fast out, slow at the end
+    g.globalAlpha = 0.32 * strength * (1 - age) * (1 - age);
+    g.lineWidth = Math.max(1, size * 0.0035 * (1 - age * 0.6));
+    g.beginPath();
+    g.arc(c, c, base * (1.04 + 0.95 * ease), 0, Math.PI * 2);
+    g.stroke();
+  }
   if (look.ring > 0.01 && !reduce) {  // you are being heard: a faint halo of the same colour
     g.globalAlpha = 0.07 * Math.min(1, look.ring);
     blob(c, c, r * (1.12 + 0.1 * look.ring), look.amp * 0.6, clock * 0.7);

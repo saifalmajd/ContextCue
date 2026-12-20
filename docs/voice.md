@@ -50,9 +50,31 @@ contextcue-call --download-voice                 # Kokoro's model, once (350 MB)
 contextcue-call --store memory --offline-demo    # http://127.0.0.1:7870/
 ```
 
-With `--offline-demo` the LLM is scripted: it knows the three demo situations (spoken in English or Italian) and answers greetings, thanks, goodbyes and "how are you" with a few fixed lines. Anything else gets a spoken "in this offline demo I only know a few situations", never a guessed reply. An open conversation needs a real LLM (`GEMINI_API_KEY`, see [setup.md](setup.md)). Local models on the development machine took 26–50 s a turn (`qwen2.5-coder:7b`; `qwen3.5:2b` gave no answer in 400 s), measured while other work kept the machine heavily loaded: worth measuring again on an idle machine, but well beyond a natural pause either way.
+With `--offline-demo` the LLM is scripted: it knows the three demo situations (spoken in English or Italian) and answers greetings, thanks, goodbyes and "how are you" with a few fixed lines. Anything else gets a spoken "in this offline demo I only know a few situations", never a guessed reply. An open conversation needs a real LLM: see [Choosing the language model](#choosing-the-language-model). Local models on the development machine took 26–50 s a turn (`qwen2.5-coder:7b`; `qwen3.5:2b` gave no answer in 400 s), measured while other work kept the machine heavily loaded: worth measuring again on an idle machine, but well beyond a natural pause either way.
 
-The page refuses WebSocket connections from other web pages (a different `Origin`), so an open browser tab cannot drive the robot or write experiences. When a hosted LLM is configured, the page adds that what the user says is sent to its provider.
+The page refuses WebSocket connections from other web pages (a different `Origin`), so an open browser tab cannot drive the robot or write experiences. When the call's model is hosted (Claude, Gemini, Groq, OpenRouter), the page says what the user says is sent, as text, to that company.
+
+### Choosing the language model
+
+The model only writes Aria's words: it reads the situation, picks among the options the engine already found safe, and phrases the reply. Whichever model is used, it cannot bring back an option the robot's rules excluded.
+
+Pick it when starting the page, or per call in **Settings → Model**. The settings list every provider, grey out the ones this computer cannot use (with what to set up), and offer each provider's models as chips. The choice applies to that call only and is remembered by the browser; the "Offline demo" tag and the privacy line follow it. The page never asks for a key: keys stay in the environment.
+
+| `--llm` | Models in Settings | Needs | What you say goes to |
+|---|---|---|---|
+| `demo` (same as `--offline-demo`) | scripted | nothing | nowhere |
+| `claude` | `haiku`, `sonnet`, `opus` | Claude Code installed and signed in (`claude`, then `/login`) | Anthropic, under your Claude plan |
+| `anthropic` | `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` | the `[claude]` extra, and `ANTHROPIC_API_KEY` or `ant auth login` | Anthropic, billed to the API account |
+| `gemini` | `CONTEXTCUE_GEMINI_MODEL` | `GEMINI_API_KEY` | Google |
+| `groq`, `openrouter` | `CONTEXTCUE_GROQ_MODEL`, `CONTEXTCUE_OPENROUTER_MODEL` | `GROQ_API_KEY`, `OPENROUTER_API_KEY` | Groq, OpenRouter |
+| `ollama` | `CONTEXTCUE_OLLAMA_MODEL` | Ollama running, and that variable set | nowhere |
+| `auto` (default) | | | the providers with a key, in the order of [setup.md](setup.md); without any, the offline demo |
+
+`--model` names the model for `--llm`, for example `contextcue-call --llm claude --model sonnet`.
+
+**Claude with your Claude Code login.** `--llm claude` runs the `claude` command you already use, once per step (`claude -p`), so the request goes out under your own sign-in and counts toward your Claude plan's usage limits, as when you use Claude Code yourself. ContextCue never reads Claude Code's credentials or calls the API with them: only the installed command does. Each run has no tools, no MCP servers, no settings files and no saved session, starts in an empty folder, and gets only the step's system prompt and text. `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are removed from its environment, so a key in your shell is never billed by mistake. Starting the command for each step takes about 2 s, so a turn takes about 7 s for small talk and 10–12 s for a decision, measured with all three models on the development machine. That is fine for trying models, and slow for a natural call.
+
+**The Claude API.** `--llm anthropic` uses the official `anthropic` SDK with effort `low`. Opus and Sonnet get the server-side fallback for declined requests. Install it with `pip install -e "packages/contextcue[claude]"`. It was tested with a fake client only: no key was used.
 
 ## One voice turn
 

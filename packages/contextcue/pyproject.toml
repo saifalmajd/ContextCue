@@ -37,6 +37,8 @@ llm = ["google-genai>=1.0,<4", "httpx>=0.27"]
 ui = ["gradio>=5,<7", "google-genai>=1.0,<4", "httpx>=0.27", "numpy>=1.24"]
 # Local speech recognition for the voice interface (no key, no paid service). Speech output uses the
 # operating system's voice; without the extra, the interface uses the simulated recogniser.
+# Claude through the Claude API (an API key or `ant auth login`). A Claude Code login needs no extra: only the claude command.
+claude = ["anthropic>=2,<3"]
 voice = ["faster-whisper>=1.0,<2", "numpy>=1.24"]
 # A natural local voice for the call page. Its phonemizer and espeak-ng are GPL-3.0: installed only with this extra,
 # never bundled in the contextcue wheel. The model files (Apache-2.0) are downloaded once: contextcue-call --download-voice
@@ -105,5 +107,5 @@ mypy_path = "src"
 packages = ["contextcue"]
 
 [[tool.mypy.overrides]]
-module = ["owlready2", "owlready2.*", "google", "google.*", "gradio", "gradio.*", "faster_whisper", "faster_whisper.*", "kokoro_onnx", "kokoro_onnx.*"]
+module = ["owlready2", "owlready2.*", "google", "google.*", "gradio", "gradio.*", "faster_whisper", "faster_whisper.*", "kokoro_onnx", "kokoro_onnx.*", "anthropic", "anthropic.*"]
 ignore_missing_imports = true

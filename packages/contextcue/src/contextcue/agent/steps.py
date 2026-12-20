@@ -91,8 +91,9 @@ SMALL_TALK = "none"
 
 _SMALL_TALK_RULE = f"""
 If the user is only greeting, thanking, saying goodbye or making small talk, and nothing has happened that the robot
-should act on, set event_type to "{SMALL_TALK}", leave the other fields out and the appraisal empty, and still write
-'reading'. Anything about the user's health, feelings, plans, family or a request is not small talk."""
+should act on, set event_type to "{SMALL_TALK}", leave the other optional fields out, set "appraisal" to an empty
+object {{}}, and still write 'reading'. Anything about the user's health, feelings, plans, family or a request is
+not small talk."""
 
 
 def _check_extraction(cfg: AgentConfig, allow_small_talk: bool = False) -> Callable[[Extraction], list[str]]:

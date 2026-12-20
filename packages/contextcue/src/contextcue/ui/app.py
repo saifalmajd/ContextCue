@@ -74,14 +74,30 @@ STATE_NAMES = {s["id"]: s["name"] for s in STATES}
 INTEREST_NAMES = {str(i["id"]): str(i["name"]) for i in INTERESTS}
 
 CSS = """
+/* The call page's look: white, near-black ink, light grey lines, serif headings. Flat colours only. */
+.gradio-container {max-width: 1180px !important; margin: 0 auto !important; padding-top: 18px !important}
+.gradio-container h1, .gradio-container h2, .gradio-container h3 {
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif !important;
+  font-weight: 500 !important; letter-spacing: -0.005em}
+.gradio-container h1 {font-size: 2.1rem !important; margin-bottom: .2rem !important}
 .cc-muted, .cc-muted * {color: var(--body-text-color-subdued) !important}
 .cc-summary {font-size: 1.06rem; line-height: 1.75}
-.cc-summary strong {color: var(--color-accent)}
+.cc-summary strong {color: var(--body-text-color)}
 .cc-trace table {font-size: .95rem}
 .cc-trace td, .cc-trace th {padding: 6px 10px !important}
-.tab-container button, button[role="tab"] {font-size: 1.02rem !important; font-weight: 600}
+.tab-container button, button[role="tab"] {font-size: 1rem !important; font-weight: 500 !important;
+  color: var(--body-text-color-subdued) !important}
+button[role="tab"][aria-selected="true"] {color: var(--body-text-color) !important; font-weight: 600 !important}
+.tab-container::after {background: var(--border-color-primary) !important}
+button[role="tab"][aria-selected="true"]::after {background: var(--body-text-color) !important; height: 2px !important}
 .cc-goal {background: var(--block-background-fill); padding: 14px 16px !important; height: 100%;
           display: flex; align-items: center; font-size: 1.05rem}
+.block, .form {box-shadow: none !important}
+.gr-group, .gr-group > .styler {background: var(--block-background-fill) !important}
+.gr-group > .styler > * + * {border-top: 1px solid var(--block-border-color) !important}
+.gr-group > .styler > .block {border-left-width: 0 !important; border-right-width: 0 !important;
+  border-bottom-width: 0 !important}
+.gr-group > .styler > .block:first-child {border-top-width: 0 !important}
 footer {display: none !important}
 """
 
@@ -89,90 +105,150 @@ footer {display: none !important}
 FONT = ("-apple-system", "BlinkMacSystemFont", "Segoe UI", "Inter", "Helvetica Neue", "Arial", "sans-serif")
 FONT_MONO = ("ui-monospace", "SFMono-Regular", "Menlo", "Consolas", "monospace")
 
+INK, INK_DARK = "#18181b", "#f4f4f5"
+LINE, LINE_DARK = "#e6e6e8", "#34343a"
+SOFT, SOFT_DARK = "#6b6b70", "#a1a1aa"
+PANEL, PANEL_DARK = "#f6f6f7", "#232327"
+
 
 def make_theme() -> Any:
-    """A high-contrast theme with larger text, for light and dark mode."""
+    """The call page's look for the console: white, near-black ink, grey lines, flat colours; light and dark mode."""
     theme = gr.themes.Base(
-        primary_hue="indigo",
-        secondary_hue="indigo",
-        neutral_hue="slate",
+        primary_hue="zinc",
+        secondary_hue="zinc",
+        neutral_hue="zinc",
         text_size=gr.themes.sizes.text_lg,
         spacing_size=gr.themes.sizes.spacing_md,
-        radius_size=gr.themes.sizes.radius_md,
+        radius_size=gr.themes.sizes.radius_lg,
         font=FONT,
         font_mono=FONT_MONO,
     )
     return theme.set(
         # page and blocks
-        body_background_fill="#f6f7fb",
-        body_background_fill_dark="#0b1220",
+        body_background_fill="#ffffff",
+        body_background_fill_dark="#121214",
+        background_fill_primary="#ffffff",
+        background_fill_primary_dark="#18181b",
+        background_fill_secondary=PANEL,
+        background_fill_secondary_dark=PANEL_DARK,
         block_background_fill="#ffffff",
-        block_background_fill_dark="#162032",
-        block_border_color="#d9dee8",
-        block_border_color_dark="#2c3a52",
-        border_color_primary="#d9dee8",
-        border_color_primary_dark="#2c3a52",
-        # text: dark on light, near white on dark
-        body_text_color="#111827",
-        body_text_color_dark="#eef2f8",
-        body_text_color_subdued="#4b5563",
-        body_text_color_subdued_dark="#b7c2d3",
-        # labels as plain bold text instead of coloured badges
+        block_background_fill_dark="#18181b",
+        block_border_color=LINE,
+        block_border_color_dark=LINE_DARK,
+        block_shadow="none",
+        block_shadow_dark="none",
+        border_color_primary=LINE,
+        border_color_primary_dark=LINE_DARK,
+        panel_background_fill="#ffffff",
+        panel_background_fill_dark="#18181b",
+        # text
+        body_text_color=INK,
+        body_text_color_dark=INK_DARK,
+        body_text_color_subdued=SOFT,
+        body_text_color_subdued_dark=SOFT_DARK,
+        link_text_color=INK,
+        link_text_color_dark=INK_DARK,
+        link_text_color_hover=SOFT,
+        link_text_color_hover_dark=SOFT_DARK,
+        # labels as plain text instead of coloured badges
         block_label_background_fill="transparent",
         block_label_background_fill_dark="transparent",
         block_label_border_width="0px",
-        block_label_text_color="#111827",
-        block_label_text_color_dark="#eef2f8",
-        block_label_text_size="1rem",
+        block_label_text_color=SOFT,
+        block_label_text_color_dark=SOFT_DARK,
+        block_label_text_size="0.92rem",
         block_label_text_weight="600",
         block_title_background_fill="transparent",
         block_title_background_fill_dark="transparent",
-        block_title_text_color="#111827",
-        block_title_text_color_dark="#eef2f8",
-        block_title_text_size="1rem",
+        block_title_text_color=SOFT,
+        block_title_text_color_dark=SOFT_DARK,
+        block_title_text_size="0.92rem",
         block_title_text_weight="600",
-        block_info_text_color="#4b5563",
-        block_info_text_color_dark="#b7c2d3",
+        block_info_text_color=SOFT,
+        block_info_text_color_dark=SOFT_DARK,
         # inputs
         input_background_fill="#ffffff",
-        input_background_fill_dark="#0f192b",
-        input_border_color="#c3cad6",
-        input_border_color_dark="#3a4a66",
+        input_background_fill_dark="#18181b",
+        input_background_fill_focus="#ffffff",
+        input_background_fill_focus_dark="#18181b",
+        input_border_color=LINE,
+        input_border_color_dark=LINE_DARK,
+        input_border_color_focus=INK,
+        input_border_color_focus_dark=INK_DARK,
+        input_shadow="none",
+        input_shadow_dark="none",
+        input_shadow_focus="none",
+        input_shadow_focus_dark="none",
         input_text_size="1rem",
-        # radio and checkbox chips
-        checkbox_label_background_fill="#f1f3f8",
-        checkbox_label_background_fill_dark="#1f2b42",
-        checkbox_label_text_color="#111827",
-        checkbox_label_text_color_dark="#eef2f8",
-        checkbox_label_text_size="1rem",
-        checkbox_label_background_fill_selected="*primary_600",
-        checkbox_label_background_fill_selected_dark="*primary_500",
+        # radio and checkbox chips: outlined, filled with ink when chosen
+        checkbox_label_background_fill="#ffffff",
+        checkbox_label_background_fill_dark="#18181b",
+        checkbox_label_background_fill_hover=PANEL,
+        checkbox_label_background_fill_hover_dark=PANEL_DARK,
+        checkbox_label_border_color=LINE,
+        checkbox_label_border_color_dark=LINE_DARK,
+        checkbox_label_border_width="1px",
+        checkbox_label_shadow="none",
+        checkbox_label_text_color=INK,
+        checkbox_label_text_color_dark=INK_DARK,
+        checkbox_label_text_size="0.98rem",
+        checkbox_label_background_fill_selected=INK,
+        checkbox_label_background_fill_selected_dark=INK_DARK,
+        checkbox_label_border_color_selected=INK,
+        checkbox_label_border_color_selected_dark=INK_DARK,
         checkbox_label_text_color_selected="#ffffff",
-        checkbox_label_text_color_selected_dark="#ffffff",
-        # buttons
-        button_primary_background_fill="*primary_600",
-        button_primary_background_fill_dark="*primary_500",
+        checkbox_label_text_color_selected_dark=INK,
+        checkbox_background_color_selected=INK,
+        checkbox_background_color_selected_dark=INK_DARK,
+        checkbox_border_color_selected=INK,
+        checkbox_border_color_selected_dark=INK_DARK,
+        slider_color=INK,
+        slider_color_dark=INK_DARK,
+        # buttons: ink for the main action, outlined for the rest
+        button_primary_background_fill=INK,
+        button_primary_background_fill_dark=INK_DARK,
+        button_primary_background_fill_hover="#3f3f46",
+        button_primary_background_fill_hover_dark="#d4d4d8",
         button_primary_text_color="#ffffff",
-        button_primary_text_color_dark="#ffffff",
-        button_secondary_background_fill="#e8ebf2",
-        button_secondary_background_fill_dark="#24324b",
-        button_secondary_text_color="#111827",
-        button_secondary_text_color_dark="#eef2f8",
+        button_primary_text_color_dark=INK,
+        button_primary_border_color=INK,
+        button_primary_border_color_dark=INK_DARK,
+        button_secondary_background_fill="#ffffff",
+        button_secondary_background_fill_dark="#18181b",
+        button_secondary_background_fill_hover=PANEL,
+        button_secondary_background_fill_hover_dark=PANEL_DARK,
+        button_secondary_border_color=LINE,
+        button_secondary_border_color_dark=LINE_DARK,
+        button_secondary_text_color=INK,
+        button_secondary_text_color_dark=INK_DARK,
+        button_cancel_background_fill="#ffffff",
+        button_cancel_background_fill_dark="#18181b",
+        button_cancel_border_color="#e7b4ad",
+        button_cancel_border_color_dark="#7f3a32",
+        button_cancel_text_color="#b3402f",
+        button_cancel_text_color_dark="#f0a59a",
         button_small_text_size="0.95rem",
         button_medium_text_size="1rem",
+        button_large_text_weight="500",
+        button_medium_text_weight="500",
         # text blocks, tables, chat
         prose_text_size="1rem",
         chatbot_text_size="1.05rem",
-        table_text_color="#111827",
-        table_text_color_dark="#eef2f8",
-        table_border_color="#d9dee8",
-        table_border_color_dark="#2c3a52",
+        table_text_color=INK,
+        table_text_color_dark=INK_DARK,
+        table_border_color=LINE,
+        table_border_color_dark=LINE_DARK,
         table_even_background_fill="#ffffff",
-        table_even_background_fill_dark="#162032",
-        table_odd_background_fill="#f6f7fb",
-        table_odd_background_fill_dark="#1b2740",
-        color_accent_soft="*primary_50",
-        color_accent_soft_dark="#24324b",
+        table_even_background_fill_dark="#18181b",
+        table_odd_background_fill=PANEL,
+        table_odd_background_fill_dark=PANEL_DARK,
+        color_accent=INK,
+        border_color_accent="#d4d4d8",
+        border_color_accent_dark="#52525b",
+        color_accent_soft=PANEL,
+        color_accent_soft_dark=PANEL_DARK,
+        loader_color=INK,
+        loader_color_dark=INK_DARK,
     )
 
 
@@ -942,7 +1018,15 @@ def make_services(
     offline_demo: bool = False,
     stt: str = "off",
     tts: str = "auto",
+    llm: str | None = None,
 ) -> Services:
+    """The engine, the language model and the voice.
+
+    ``llm`` picks the model: a provider (``claude``, ``anthropic``, ``gemini``, ...) with ``model`` as its
+    model, or a full spec such as ``claude:haiku``. Without it, ``offline_demo`` picks the scripted demo,
+    and otherwise the providers with a key in the environment are used (see :func:`llm_from_env`).
+    """
+    from contextcue.agent.providers import default_spec, is_spec, make_llm
     from contextcue.store import open_store
 
     env = dict(os.environ)
@@ -950,13 +1034,20 @@ def make_services(
         env["CONTEXTCUE_STORE"] = store
     engine = Engine(open_store(env))
     factory: Callable[[str | None], LLMClient] | None = None
-    if offline_demo:
-        from contextcue.agent.demo import scripted_llm
-
-        demo_llm = scripted_llm()
+    if offline_demo and llm in (None, "", "auto"):
+        llm = "demo"
+    spec: str | None = None
+    if llm and llm != "auto":
+        if is_spec(llm):
+            spec = llm
+        elif llm == "demo" or not model:
+            spec = default_spec(llm)
+        else:
+            spec = f"{llm}:{model}"
+        chosen = make_llm(spec)
 
         def factory(m: str | None) -> LLMClient:
-            return demo_llm
+            return chosen
 
     elif llm_from_env() is not None:
 
@@ -965,7 +1056,7 @@ def make_services(
             assert llm is not None
             return llm
 
-    default = model or os.environ.get("CONTEXTCUE_GEMINI_MODEL") or DEFAULT_GEMINI_MODEL
+    default = spec or model or os.environ.get("CONTEXTCUE_GEMINI_MODEL") or DEFAULT_GEMINI_MODEL
     voice = None
     if stt != "off":
         from contextcue.voice import make_voice
@@ -977,7 +1068,13 @@ def make_services(
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="contextcue-ui", description="Gradio interface for ContextCue.")
     parser.add_argument("--store", choices=["memory", "neo4j"], default=None)
-    parser.add_argument("--model", default=None, help="Gemini model (default: CONTEXTCUE_GEMINI_MODEL or built-in)")
+    parser.add_argument(
+        "--llm",
+        default="auto",
+        choices=["auto", "demo", "claude", "anthropic", "gemini", "groq", "openrouter", "ollama"],
+        help="language model (auto: the providers with a key in the environment)",
+    )
+    parser.add_argument("--model", default=None, help="model for --llm (for auto: the Gemini model)")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=7860)
     parser.add_argument("--share", action="store_true", help="create a temporary public link")
@@ -999,7 +1096,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     stt = args.stt if _voice_installed() else "off"
-    app = build_app(make_services(args.store, args.model, args.offline_demo, stt, args.tts))
+    app = build_app(make_services(args.store, args.model, args.offline_demo, stt, args.tts, llm=args.llm))
     app.launch(server_name=args.host, server_port=args.port, share=args.share, theme=make_theme(), css=CSS)
     return 0
 

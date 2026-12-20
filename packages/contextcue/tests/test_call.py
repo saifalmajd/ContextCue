@@ -418,7 +418,7 @@ def test_settings_change_the_robot_for_this_call_only(client: Any) -> None:
     with client.websocket_connect("/ws") as ws:
         ws.send_text(json.dumps({"type": "settings", "states": ["low_battery"], "preset": "nature"}))
         reply = _until(ws, "settings")[-1]
-        assert reply == {"type": "settings", "states": ["low_battery"], "preset": "nature"}
+        assert (reply["type"], reply["states"], reply["preset"]) == ("settings", ["low_battery"], "nature")
         ws.send_text(json.dumps({"type": "sample", "key": "gardening_en"}))
         detail = _of(_until(ws, "done"), "robot")[0]["detail"]
         assert {"suggest_walk", "suggest_gardening"} <= {x["id"] for x in detail["excluded"]}  # low battery holds
@@ -427,3 +427,24 @@ def test_settings_change_the_robot_for_this_call_only(client: Any) -> None:
         ws.send_text(json.dumps({"type": "settings", "states": None}))
         assert _until(ws, "settings")[-1]["states"] == ["available"]  # back to the graph
     assert client.get("/api/info").json()["graph_states"] == ["available"]  # the graph never changed
+
+
+def test_a_call_can_switch_its_model_to_one_the_page_offers(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/claude" if name == "claude" else None)
+    info = client.get("/api/info").json()
+    assert info["llm_scripted"] is True and info["llm_hosted"] is False
+    offered = {p["id"]: p for p in info["providers"]}
+    assert offered["demo"]["available"] and offered["claude"]["available"] and offered["claude"]["hosted"]
+    assert offered["claude"]["models"] == ["haiku", "sonnet", "opus"]
+    with client.websocket_connect("/ws") as ws:
+        ws.send_text(json.dumps({"type": "settings", "states": None, "model": "claude:haiku"}))
+        reply = _until(ws, "settings")[-1]
+        assert (reply["model"], reply["llm_scripted"], reply["llm_hosted"]) == ("claude:haiku", False, True)
+        for refused in ("claude:--help", "claude:/bin/sh", "gemini:x", "nope", 7):  # not offered: nothing changes
+            ws.send_text(json.dumps({"type": "settings", "states": None, "model": refused}))
+            assert _until(ws, "settings")[-1]["model"] == "claude:haiku"
+        ws.send_text(json.dumps({"type": "settings", "states": None, "model": "demo"}))
+        reply = _until(ws, "settings")[-1]
+        assert (reply["model"], reply["llm_scripted"], reply["llm_hosted"]) == ("demo", True, False)
+        ws.send_text(json.dumps({"type": "sample", "key": "pill_en"}))
+        assert _of(_until(ws, "done"), "robot")[0]["detail"]["kind"] == "decision"  # the demo answers again

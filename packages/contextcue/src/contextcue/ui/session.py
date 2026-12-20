@@ -60,6 +60,17 @@ class Services:
         return self.llm_factory is not None
 
     def llm(self, model: str | None) -> LLMClient | None:
+        """The client for ``model``: a spec such as ``claude:haiku`` (see :mod:`contextcue.agent.providers`),
+        or a model name for the configured provider."""
+        from contextcue.agent.providers import allowed, is_spec, make_llm
+
+        if is_spec(model) and not allowed(str(model)):  # not offered here (unknown model, provider not set up)
+            model = self.default_model if model != self.default_model else None
+        if is_spec(model):
+            assert model is not None
+            if model not in self._llms:
+                self._llms[model] = make_llm(model)
+            return self._llms[model]
         if self.llm_factory is None:
             return None
         if model not in self._llms:

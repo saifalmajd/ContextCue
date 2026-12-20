@@ -333,6 +333,157 @@ class FallbackLLM:
         raise error
 
 
+#: Claude models the ``claude`` command resolves to the latest of each family.
+CLAUDE_CODE_MODELS = ("haiku", "sonnet", "opus")
+#: Environment variables that would make the ``claude`` command bill an API key instead of the user's login.
+_API_CREDENTIALS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+
+
+class ClaudeCodeClient:
+    """Claude through the user's own Claude Code login: each call runs ``claude -p``.
+
+    Nothing here reads Claude Code's credentials: the installed ``claude`` command
+    answers, signed in as the user, exactly as when they use it in a terminal.
+    It runs with no tools, no MCP servers, no settings files and no saved
+    session, from an empty folder, so only the system prompt and the prompt
+    reach the model. API keys are removed from its environment so that it uses
+    the login and not a key. ``runner`` replaces :func:`subprocess.run` in tests.
+    """
+
+    def __init__(
+        self,
+        model: str = "sonnet",
+        cli: str | None = None,
+        timeout: float = 90.0,
+        runner: Callable[..., Any] | None = None,
+        effort: str | None = "low",
+    ) -> None:
+        import shutil
+        import subprocess
+
+        path = cli or shutil.which("claude")
+        if not path:
+            raise ValueError("the claude command is not installed: see https://claude.com/claude-code")
+        self.cli = path
+        self.model = model
+        self.name = f"claude-code:{model}"
+        self.timeout = timeout
+        self.effort = effort  # short steps in a spoken conversation: answer fast
+        self._run = runner or subprocess.run
+
+    def command(self, system: str) -> list[str]:
+        return [
+            self.cli,
+            "-p",
+            "--model",
+            self.model,
+            "--system-prompt",
+            system,
+            "--tools",
+            "",
+            "--output-format",
+            "json",
+            "--no-session-persistence",
+            "--setting-sources",
+            "",
+            "--strict-mcp-config",
+            *(["--effort", self.effort] if self.effort else []),
+        ]
+
+    def generate(self, task: str, system: str, prompt: str, *, json_mode: bool) -> str:
+        import subprocess
+        import tempfile
+
+        env = {k: v for k, v in os.environ.items() if k not in _API_CREDENTIALS}
+        with tempfile.TemporaryDirectory(prefix="contextcue-claude-") as cwd:
+            try:
+                done = self._run(
+                    self.command(system),
+                    input=prompt,
+                    capture_output=True,
+                    text=True,
+                    timeout=self.timeout,
+                    cwd=cwd,
+                    env=env,
+                )
+            except subprocess.TimeoutExpired as err:
+                raise LLMUnavailableError("busy", f"{self.name} did not answer in {self.timeout:.0f} s") from err
+            except OSError as err:
+                raise LLMUnavailableError("busy", f"cannot run {self.cli}: {err}") from err
+        try:
+            data = json.loads(done.stdout)
+        except (json.JSONDecodeError, TypeError):
+            data = None
+        if not isinstance(data, dict):
+            detail = (done.stderr or done.stdout or "no output").strip()[:300]
+            raise LLMUnavailableError("busy", f"{self.name}: {detail}")
+        if data.get("is_error"):
+            status = data.get("api_error_status")
+            text = str(data.get("result") or "")
+            kind = "quota" if status == 429 or "limit" in text.lower() else "busy"
+            raise LLMUnavailableError(kind, f"{self.name}: {text[:300]}")
+        return str(data.get("result") or "")
+
+
+#: Claude API models offered in the settings; the first is the default.
+CLAUDE_API_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5")
+#: Models with a server-side fallback when a safety classifier declines a request.
+_FALLBACK_MODELS = {"claude-opus-5-5", "claude-sonnet-5-5"}
+
+
+class AnthropicClient:
+    """Claude through the Claude API (``pip install 'contextcue[claude]'``).
+
+    Credentials come from the SDK's usual places: ``ANTHROPIC_API_KEY``, or a
+    profile from ``ant auth login``. Effort is ``low`` by default: the steps are
+    short and a spoken conversation needs a fast answer. ``client`` replaces the
+    SDK client in tests.
+    """
+
+    def __init__(
+        self,
+        model: str = CLAUDE_API_MODELS[0],
+        effort: str = "low",
+        max_tokens: int = 16000,
+        client: Any = None,
+    ) -> None:
+        if client is None:
+            try:
+                import anthropic
+            except ImportError as err:  # pragma: no cover - depends on the extra
+                raise ImportError("AnthropicClient needs the [claude] extra: pip install 'contextcue[claude]'") from err
+            client = anthropic.Anthropic()
+        self._client = client
+        self.model = model
+        self.name = f"anthropic:{model}"
+        self.effort = effort
+        self.max_tokens = max_tokens
+
+    def generate(self, task: str, system: str, prompt: str, *, json_mode: bool) -> str:
+        args: dict[str, Any] = {
+            "model": self.model,
+            "max_tokens": self.max_tokens,
+            "system": system,
+            "messages": [{"role": "user", "content": prompt}],
+            "output_config": {"effort": self.effort},
+        }
+        try:
+            if self.model in _FALLBACK_MODELS:
+                response = self._client.beta.messages.create(
+                    **args, betas=["server-side-fallback-2026-07-01"], fallbacks="default"
+                )
+            else:
+                response = self._client.messages.create(**args)
+        except Exception as err:  # the SDK has already retried what retrying can help
+            status = getattr(err, "status_code", None)
+            if status == 429:
+                raise LLMUnavailableError("quota", f"{self.name}: {err}") from err
+            if status is None or status >= 500:
+                raise LLMUnavailableError("busy", f"{self.name}: {err}") from err
+            raise
+        return "".join(block.text for block in response.content if getattr(block, "type", "") == "text")
+
+
 #: OpenAI-compatible providers with a free tier or running locally:
 #: (base URL, environment variable with the key, environment variable with the model, default model).
 PROVIDERS: dict[str, tuple[str, str | None, str, str]] = {

@@ -165,8 +165,9 @@ class Call:
         self.cancel = threading.Event()
         self.task = asyncio.create_task(self._turn(clip, text, self.cancel))
 
-    async def settings(self, states: Any, preset: Any) -> None:
-        """The robot's state and interests for this call only (the graph is not changed)."""
+    async def settings(self, states: Any, preset: Any, model: Any = None) -> None:
+        """The robot's state and interests, and the language model, for this call only (the graph is not changed)."""
+        from contextcue.agent.providers import allowed
         from contextcue.seed import STATES
 
         known = {str(st["id"]) for st in STATES}
@@ -174,12 +175,16 @@ class Call:
             self.session.states = None if states is None else sorted(set(map(str, states)))
         if preset in INTEREST_PRESETS:
             apply_interests(self.session, preset, preset_interests(preset))
+        if isinstance(model, str) and allowed(model):  # only what /api/info offers: never a key, never a path
+            self.session.model = model
+            self.session.use_llm = True
         await self.send(
             type="settings",
             states=self.session.states
             if self.session.states is not None
             else graph_states(self.services, self.session),
             preset=self.session.preset,
+            **llm_flags(self.services, self.session.model),
         )
 
     async def feedback(self, outcome: str) -> None:
@@ -274,8 +279,24 @@ def _static(name: str) -> Any:
     return resources.files("contextcue.call") / "static" / name
 
 
+def llm_flags(services: Services, model: str | None) -> dict[str, Any]:
+    """The model a call uses, as the page shows it: its name, whether it is scripted, whether words leave here."""
+    from contextcue.agent.providers import describe_spec, is_spec
+
+    if is_spec(model):
+        flags = describe_spec(model)
+        return {"model": model, "llm_scripted": flags["scripted"], "llm_hosted": flags["hosted"]}
+    llm = services.llm(model) if services.llm_available else None
+    return {
+        "model": model,
+        "llm_scripted": bool(llm and llm.name == "scripted-demo"),
+        "llm_hosted": bool(llm and any(p in llm.name.lower() for p in ("gemini", "groq", "openrouter"))),
+    }
+
+
 def describe(services: Services) -> dict[str, Any]:
     """What the page shows about the providers (so simulated parts are labelled), and the settings it offers."""
+    from contextcue.agent.providers import providers
     from contextcue.seed import STATES
     from contextcue.ui.i18n import t
 
@@ -287,9 +308,9 @@ def describe(services: Services) -> dict[str, Any]:
         "tts": voice.tts.name if voice and voice.tts else None,
         "tts_simulated": bool(voice and voice.tts and voice.tts.simulated),
         "llm": llm.name if llm else None,
-        "llm_scripted": bool(llm and llm.name == "scripted-demo"),
-        # the user's words leave the computer: the page says so
-        "llm_hosted": bool(llm and any(p in llm.name.lower() for p in ("gemini", "groq", "openrouter"))),
+        # whether replies are scripted, and whether the user's words leave the computer: the page says so
+        **llm_flags(services, services.default_model),
+        "providers": [p.as_dict() for p in providers()],
         "samples": [{"key": k, "language": s.language, "text": s.text} for k, s in _sample_keys().items() if s.text],
         "states": [
             {"id": str(st["id"]), "en": name("state", str(st["id"]), "en"), "it": name("state", str(st["id"]), "it")}
@@ -372,7 +393,7 @@ def create_app(services: Services, *, console: bool = True) -> FastAPI:
                 elif kind == "interrupt":
                     await call.interrupt()
                 elif kind == "settings":
-                    await call.settings(data.get("states"), data.get("preset"))
+                    await call.settings(data.get("states"), data.get("preset"), data.get("model"))
                 elif kind == "feedback" and data.get("outcome") in ("accepted", "declined"):
                     await call.feedback(data["outcome"])
         except WebSocketDisconnect:
@@ -392,19 +413,28 @@ def create_app(services: Services, *, console: bool = True) -> FastAPI:
 def main(argv: Sequence[str] | None = None) -> int:
     import uvicorn
 
+    from contextcue.agent.providers import PROVIDER_IDS, is_spec
     from contextcue.ui.app import _voice_installed, make_services
     from contextcue.voice import TTS_CHOICES
     from contextcue.voice.tts import download_kokoro
 
     parser = argparse.ArgumentParser(prog="contextcue-call", description="Hands-free voice call with the robot.")
     parser.add_argument("--store", choices=["memory", "neo4j"], default=None)
-    parser.add_argument("--model", default=None, help="Gemini model (default: CONTEXTCUE_GEMINI_MODEL or built-in)")
+    parser.add_argument(
+        "--llm",
+        default="auto",
+        choices=["auto", *PROVIDER_IDS],
+        help="language model: demo (scripted), claude (your Claude Code login), anthropic (Claude API), gemini, "
+        "groq, openrouter, ollama (auto: the providers with a key in the environment, else demo). "
+        "Others can be picked per call in the page's settings.",
+    )
+    parser.add_argument("--model", default=None, help="model for --llm, e.g. haiku for claude (default: its first)")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=7870)
     parser.add_argument(
         "--offline-demo",
         action="store_true",
-        help="scripted LLM: the three demo situations and canned small talk (no key)",
+        help="same as --llm demo: the three demo situations and canned small talk (no key)",
     )
     parser.add_argument("--stt", default="auto", choices=["auto", "whisper", "simulated"])
     parser.add_argument(
@@ -423,12 +453,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"Kokoro's model is in {download_kokoro()}")
         return 0
     stt = args.stt if _voice_installed() or args.stt == "simulated" else "simulated"
-    services = make_services(args.store, args.model, args.offline_demo, stt, args.tts)
+    llm = "demo" if args.offline_demo else args.llm
+    services = make_services(args.store, args.model, False, stt, args.tts, llm=llm)
+    if not services.llm_available and not is_spec(services.default_model):  # no key anywhere: the demo, not silence
+        services = make_services(args.store, None, False, stt, args.tts, llm="demo")
+        print("No language model configured: using the offline demo. Pick another in Settings, or see --help.")
     if services.voice is None:
         parser.error("voice is off")
     warm_up(services)
     app = create_app(services, console=not args.no_console)
     print(f"Call page: http://{args.host}:{args.port}/   console: http://{args.host}:{args.port}/console")
     print(f"Speech: {services.voice.describe()}")
+    print(f"Language model: {services.default_model}")
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
     return 0

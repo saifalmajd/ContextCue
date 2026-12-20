@@ -57,7 +57,8 @@
     </div>
     <nav class="tabs" role="tablist" id="tabs">
       <button type="button" role="tab" data-tab="general" data-t="tabGeneral">General</button>
-      <button type="button" role="tab" data-tab="reply" data-t="tabReply">Last reply</button>
+      <button type="button" role="tab" data-tab="model" data-t="tabModel">Model</button>
+      <button type="button" role="tab" data-tab="reply" data-t="tabReply">Reply</button>
       <button type="button" role="tab" data-tab="robot" data-t="tabRobot">Robot</button>
       <button type="button" role="tab" data-tab="about" data-t="tabAbout">About</button>
     </nav>
@@ -89,6 +90,14 @@
         <h3 data-t="clips">Test clips</h3>
         <p class="note" data-t="clipsNote"></p>
         <div class="group list" id="clip-list"></div>
+      </section>
+
+      <section class="pane" data-pane="model" role="tabpanel" hidden>
+        <p class="note" data-t="modelNote"></p>
+        <div class="group options" id="provider-list"></div>
+        <h3 data-t="modelTitle">Model</h3>
+        <div class="chips" id="model-chips"></div>
+        <p class="note spaced" id="model-privacy"></p>
       </section>
 
       <section class="pane" data-pane="reply" role="tabpanel" hidden>

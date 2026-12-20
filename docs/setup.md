@@ -22,6 +22,7 @@ pip install -e "packages/contextcue[ui,llm,voice,dev]"
 | `llm` | google-genai, httpx | `contextcue-agent`, LLM providers |
 | `ui` | Gradio (and the `llm` packages) | `contextcue-ui`, `contextcue-robot` |
 | `voice` | faster-whisper, numpy | real speech recognition on this computer; without it, the simulated recogniser |
+| `claude` | the `anthropic` SDK | Claude through the Claude API (`--llm anthropic`). Claude with a Claude Code login needs no extra |
 | `kokoro` | kokoro-onnx (onnxruntime, phonemizer, espeak-ng: GPL-3.0) | a natural local voice; then `contextcue-call --download-voice` once (350 MB) |
 | `dev` | pytest, ruff, mypy | the tests and checks |
 
@@ -33,8 +34,8 @@ The first use of Whisper downloads its `base` model (about 140 MB) from Hugging 
 |---|---|
 | `contextcue` | seed, demo, decide, explain, schema, export-owl, serve |
 | `contextcue-agent` | the agent layer from the terminal: `demo`, `say "..."` |
-| `contextcue-ui` | the Gradio interface; `--stt auto\|whisper\|simulated\|off`, `--tts auto\|say\|espeak\|simulated\|off`, `--offline-demo`, `--store`, `--host`, `--port` |
-| `contextcue-call` | the hands-free call page at http://127.0.0.1:7870/, with the Gradio console at `/console`; `--offline-demo`, `--stt auto\|whisper\|simulated`, `--tts auto\|kokoro\|gemini\|say\|espeak\|simulated`, `--no-console`, `--download-voice` (see [voice.md](voice.md)) |
+| `contextcue-ui` | the Gradio interface; `--llm`, `--model`, `--stt auto\|whisper\|simulated\|off`, `--tts auto\|say\|espeak\|simulated\|off`, `--offline-demo`, `--store`, `--host`, `--port` |
+| `contextcue-call` | the hands-free call page at http://127.0.0.1:7870/, with the Gradio console at `/console`; `--llm auto\|demo\|claude\|anthropic\|gemini\|groq\|openrouter\|ollama`, `--model`, `--offline-demo`, `--stt auto\|whisper\|simulated`, `--tts auto\|kokoro\|gemini\|say\|espeak\|simulated`, `--no-console`, `--download-voice` (see [voice.md](voice.md)) |
 | `contextcue-robot` | supervised voice turns on a robot adapter (see [voice.md](voice.md)) |
 | `contextcue-mcp` | the MCP server over stdio |
 
@@ -55,7 +56,8 @@ Nothing is required for the offline demo. Keys stay in your shell or a local, un
 | `GROQ_API_KEY`, `CONTEXTCUE_GROQ_MODEL` | unset, `openai/gpt-oss-120b` | Groq |
 | `OPENROUTER_API_KEY`, `CONTEXTCUE_OPENROUTER_MODEL` | unset, `openai/gpt-oss-20b:free` | OpenRouter |
 | `CONTEXTCUE_OLLAMA_MODEL` | unset (Ollama off) | a local Ollama, e.g. `qwen3:4b` |
-| `CONTEXTCUE_LLM` | every provider with a key, in the order above | the provider chain, e.g. `gemini,ollama` |
+| `CONTEXTCUE_LLM` | every provider with a key, in the order above | the provider chain, e.g. `gemini,ollama` (with `--llm auto`) |
+| `ANTHROPIC_API_KEY` | unset (or a profile from `ant auth login`) | `--llm anthropic`. Never passed to `--llm claude`, which uses the Claude Code login |
 | `CONTEXTCUE_WHISPER_MODEL` | `base` | Whisper model size (`tiny`, `base`, `small`, ...) |
 | `CONTEXTCUE_TTS_VOICE_EN`, `CONTEXTCUE_TTS_VOICE_IT` | `Samantha`, `Alice` | macOS voices |
 | `CONTEXTCUE_KOKORO_DIR` | `~/.cache/contextcue/kokoro` (or under `XDG_CACHE_HOME`) | where Kokoro's model files are |

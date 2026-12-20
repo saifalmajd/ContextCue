@@ -16,7 +16,7 @@ ContextCue is meant for an assistive robot in someone's home, so it keeps as lit
 | The audio in memory | the server process | the length of the turn |
 | The transcript | the page's dialogue (browser memory) and the session object in the server | until the page is closed or *New dialogue* is pressed; never written to disk |
 | The reply audio | Gradio's cache folder, to stream it to the browser | deleted by Gradio's cache cleanup within six minutes (`delete_cache=(60, 300)`); all of it when the server stops |
-| The text sent to an LLM | the configured provider (Gemini, Groq, OpenRouter) or a local Ollama | under that provider's terms. With `--offline-demo` or Ollama, nothing leaves the computer |
+| The text sent to an LLM | the provider chosen at start or in the call's settings (Anthropic through Claude Code or the Claude API, Google, Groq, OpenRouter) or a local Ollama | under that provider's terms; with Claude Code, under your Claude plan's. With `--offline-demo` or Ollama, nothing leaves the computer |
 | An Experience saved with *Save as experience* | the graph (in memory, or Neo4j) | until the graph is reset |
 
 **Saved experiences do not contain what was said aloud.** After a voice turn, the Experience keeps the event, the strategy, the outcome and the emotional load, and its description is the event's name. Only if the user ticks *Store what was said in saved experiences* does it keep the transcript. Typed turns keep the typed text, as before.
