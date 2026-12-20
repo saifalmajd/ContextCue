@@ -35,10 +35,12 @@ from contextcue.agent.appraisal import (
 )
 from contextcue.agent.config import AgentConfig
 from contextcue.agent.llm import (
+    FallbackLLM,
     GeminiClient,
     LLMClient,
     LLMOutputError,
     LLMUnavailableError,
+    OpenAICompatibleClient,
     ScriptedLLM,
     llm_from_env,
 )
@@ -54,6 +56,7 @@ __all__ = [
     "AppraisalFrame",
     "AppraisalResult",
     "Extraction",
+    "FallbackLLM",
     "GeminiClient",
     "GoalEffect",
     "LLMClient",
@@ -61,6 +64,7 @@ __all__ = [
     "LLMUnavailableError",
     "Narration",
     "OCCEmotion",
+    "OpenAICompatibleClient",
     "ScriptedLLM",
     "Selection",
     "Standard",

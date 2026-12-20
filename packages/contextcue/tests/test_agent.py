@@ -5,6 +5,7 @@ No test needs a network or a key: a scripted LLM plays the model.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -364,3 +365,64 @@ def test_every_occ_emotion_motivates_something_or_is_managed(engine: Engine) -> 
         if any(h.via == "robot_emotion" for h in d.trace.pathways["emotion"]):
             reached.add(emo)
     assert produced <= reached, produced - reached
+
+
+def _mock_client(responses: list[Any], **kw: Any) -> Any:
+    httpx = pytest.importorskip("httpx")
+    from contextcue.agent import OpenAICompatibleClient
+
+    seen: list[dict[str, Any]] = []
+
+    def handle(request: Any) -> Any:
+        seen.append(json.loads(request.content))
+        status, body = responses.pop(0)
+        return httpx.Response(status, json=body)
+
+    client = OpenAICompatibleClient(
+        "https://example.test/v1",
+        "m",
+        "key",
+        name="test:m",
+        transport=httpx.MockTransport(handle),
+        sleep=lambda s: None,
+        **kw,
+    )
+    return client, seen
+
+
+def _ok(text: str) -> tuple[int, dict[str, Any]]:
+    return 200, {"choices": [{"message": {"content": text}}]}
+
+
+def test_openai_compatible_client_sends_json_mode_and_retries() -> None:
+    client, seen = _mock_client([(503, {"error": "busy"}), _ok('{"a": 1}')])
+    assert client.generate("extract", "sys", "hello", json_mode=True) == '{"a": 1}'
+    assert seen[0]["response_format"] == {"type": "json_object"}
+    assert seen[0]["messages"][0] == {"role": "system", "content": "sys"} and len(seen) == 2
+
+
+def test_fallback_moves_to_the_next_provider() -> None:
+    from contextcue.agent import FallbackLLM, LLMUnavailableError
+
+    busy, _ = _mock_client([(503, {})] * 2, retry_delays=(0,))
+    quota, _ = _mock_client([(429, {})] * 2, retry_delays=(0,))
+    good, _ = _mock_client([_ok("fine")])
+    chain = FallbackLLM([busy, good])
+    assert chain.generate("narrate", "s", "p", json_mode=False) == "fine"
+    assert chain.last_provider == "test:m" and "→" in chain.name
+    with pytest.raises(LLMUnavailableError):
+        FallbackLLM([quota]).generate("narrate", "s", "p", json_mode=False)
+
+
+def test_llm_from_env_builds_the_chain() -> None:
+    pytest.importorskip("httpx")
+    from contextcue.agent import FallbackLLM, OpenAICompatibleClient
+    from contextcue.agent.llm import llm_from_env
+
+    assert llm_from_env(env={}) is None
+    single = llm_from_env(env={"GROQ_API_KEY": "k"})
+    assert isinstance(single, OpenAICompatibleClient) and single.name == "groq:openai/gpt-oss-120b"
+    local = llm_from_env(env={"CONTEXTCUE_LLM": "groq,ollama", "GROQ_API_KEY": "k"})
+    assert isinstance(local, FallbackLLM) and [c.name.split(":")[0] for c in local.clients] == ["groq", "ollama"]
+    with pytest.raises(ValueError):
+        llm_from_env(env={"CONTEXTCUE_LLM": "chatgpt"})
