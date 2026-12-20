@@ -19,11 +19,19 @@ from dataclasses import dataclass
 
 from contextcue.voice.audio import AudioClip, is_silent
 from contextcue.voice.stt import SimulatedSTT, SpeechError, SpeechToText, Transcript, WhisperSTT
-from contextcue.voice.tts import EspeakTTS, SayTTS, SimulatedTTS, TextToSpeech
+from contextcue.voice.tts import (
+    EspeakTTS,
+    GeminiTTS,
+    KokoroTTS,
+    SayTTS,
+    SimulatedTTS,
+    TextToSpeech,
+    kokoro_ready,
+)
 from contextcue.voice.turn import Limits, VoiceResult, VoiceStatus, message, voice_turn
 
 STT_CHOICES = ("auto", "whisper", "simulated", "off")
-TTS_CHOICES = ("auto", "say", "espeak", "simulated", "off")
+TTS_CHOICES = ("auto", "kokoro", "gemini", "say", "espeak", "simulated", "off")
 
 
 @dataclass
@@ -61,10 +69,25 @@ def make_stt(choice: str = "auto") -> SpeechToText | None:
     raise ValueError(f"unknown speech-to-text provider {choice!r}; use one of {STT_CHOICES}")
 
 
+def _kokoro_usable() -> bool:
+    try:
+        import kokoro_onnx  # noqa: F401
+    except ImportError:
+        return False
+    return kokoro_ready()
+
+
 def make_tts(choice: str = "auto") -> TextToSpeech | None:
-    """``auto``: macOS ``say``, else ``espeak-ng``, else the simulated chime."""
+    """``auto``: Kokoro when installed and downloaded, else macOS ``say``, else ``espeak-ng``, else a chime.
+
+    ``gemini`` is never picked by ``auto``: it sends the reply text to Google.
+    """
     if choice == "off":
         return None
+    if choice == "kokoro" or (choice == "auto" and _kokoro_usable()):
+        return KokoroTTS()
+    if choice == "gemini":
+        return GeminiTTS()
     if choice == "say" or (choice == "auto" and shutil.which("say")):
         return SayTTS()
     if choice == "espeak" or (choice == "auto" and (shutil.which("espeak-ng") or shutil.which("espeak"))):
@@ -87,6 +110,8 @@ __all__ = [
     "TTS_CHOICES",
     "AudioClip",
     "EspeakTTS",
+    "GeminiTTS",
+    "KokoroTTS",
     "Limits",
     "SayTTS",
     "SimulatedSTT",
