@@ -102,7 +102,6 @@ def test_profile_changes_the_session_only() -> None:
     assert s.config.goal_priorities["goal_well_being"] == "low"
     assert [x.id for x in s.config.standards] == ["be_kind"]
     assert s.config.standards[0].applies_to == "any"
-    apply_profile(services, s, ["high", "high", "medium"], [["be_kind", "x"]], "English", 3, False, "", [])
     other2 = new_session(services)
     apply_profile(
         services, other2, ["high", "high", "medium"], [["robot_respects_user", "y"]], "English", 3, False, "", []
