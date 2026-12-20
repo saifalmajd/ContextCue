@@ -25,7 +25,7 @@ ContextCue builds on the framework of Miccoli et al., *An Ontology-Grounded Know
 6. **Scope of the right to decline.** Activities declined in the current event, or listed in `declined_activities` by the caller for the current interaction, are hard-excluded. A past `declined` experience is not a lifelong ban, but the experience pathway only returns strategies whose past outcome was `accepted`.
 7. **Reduction levels.** `complete` excludes a strategy. `partial` and `significant` keep it with a caution flag, and `significant` is the more severe of the two in ordering.
 8. **"Similar context" for experiences** means the same context category.
-9. **Active interests** are the robot's interests with `active = true`. The interest pathway does not depend on the event, as in the reference framework.
+9. **Active interests** are the robot's interests with `active = true`, unless the context gives `active_interests` (for example from a profile preset), in which case exactly those of the robot's interests are used, as with `robot_states`. The trace records the source. The interest pathway does not depend on the event, as in the reference framework.
 10. **Robot state from the context or the graph.** When the context gives `robot_states`, exactly those are used, which also makes what-if questions possible. Otherwise the robot's stored `IN_STATE` edges are used. The trace records which source applied.
 11. **A stable ordering instead of a random draw.** The reference framework draws uniformly at random among the filtered candidates. ContextCue must be deterministic, so it orders them by:
     1. caution severity, ascending;
@@ -37,6 +37,11 @@ ContextCue builds on the framework of Miccoli et al., *An Ontology-Grounded Know
 14. **Maladaptive strategies stay in the graph** so the trace can explain why they are never chosen, for example insisting on a declined activity.
 15. **Goals in selection.** Goals enter through appraisal (an event `CONCERNS` goals) and through the third ordering key (the strategy `SERVES` them).
 16. **No secrets in the local stack.** The compose stack runs Neo4j with authentication off, bound to 127.0.0.1. Deployments that turn authentication on pass credentials through the environment.
+17. **Voice is one more way in, not a second path.** Speech is transcribed, then sent through the same `chat_turn` as typed text, so the decision, the trace and the feedback cannot differ between voice and text (a test compares them byte for byte).
+18. **Local, free and replaceable speech.** Two small protocols hide the providers. Whisper runs on the computer; speech uses the operating system's voice. A simulated recogniser and voice make the demo reproducible without a microphone, and the interface labels them as simulated.
+19. **A speech failure never becomes a guess.** No audio, silence, a timeout, a cancel or an LLM outage before the situation is read stop the turn with a short spoken message and no decision. After reading, an LLM outage falls back to the engine's choice, which is always feasible.
+20. **Keep what was said only when asked.** Recordings are deleted as soon as they are read, and saved experiences leave out the transcript of a voice turn unless the user opts in.
+21. **A robot adapter has no movement call.** It reports capabilities and state, records one utterance on request, plays audio and stops safely. Every supervised turn ends with the safe stop, also after a disconnect, and an operator can veto the reply before the robot says it. The target robot is not confirmed, so only a simulator and a desktop adapter ship.
 
 ## Risks and mitigations
 
@@ -47,3 +52,8 @@ ContextCue builds on the framework of Miccoli et al., *An Ontology-Grounded Know
 | Neo4j does not guarantee result order | Every query is sorted, and the engine sorts again |
 | The MCP SDK API changes between major versions | A thin wrapper that supports both 1.x and 2.x, with a test that lists the tools |
 | Scope creep from the full OCC model (22 emotion types) | OCC appraisal stays a declarative `ELICITS` / `CONCERNS` mapping over the Plutchik set |
+| An LLM proposes a strategy the engine excluded | The choice is checked against the engine's shortlist and falls back to the engine's rank 1; tests try every candidate, including the excluded ones |
+| The free-text reply mentions an excluded activity | Not checked by code: the reply prompt forbids it and gets only the trace's facts. The chosen strategy is always feasible, but the wording is the LLM's |
+| Speech recognition mishears | The transcript is shown in the dialogue, the user can retype, and nothing is decided from silence or an empty transcript |
+| A local LLM is too slow for a spoken turn | Every stage has a time limit and the robot says so; Gemini, or a smaller local model, for live demos |
+| The demo audio is synthetic | Real voices, accents and noise are untested; the simulated recogniser is labelled as such |

@@ -26,22 +26,30 @@ Every tab with a result has the inputs on the left and the result on the right: 
 
 ## How it is built
 
-- **`ui/session.py`** holds all the behaviour and does not import Gradio. Each button calls one function there (`chat_turn`, `manual_turn`, `apply_profile`, `save_states`, `record_feedback`), and `trace_markdown` and `comparison_markdown` format the results. The tests in `tests/test_ui.py` call these functions directly.
+- **`ui/session.py`** holds all the behaviour and does not import Gradio. Each button calls one function there (`chat_turn`, `voice_chat_turn`, `manual_turn`, `apply_profile`, `apply_interests`, `save_states`, `record_feedback`), and `trace_markdown` and `comparison_markdown` format the results. The tests in `tests/test_ui.py` call these functions directly.
 - **`ui/app.py`** only builds the page and wires the events. Each visitor has their own `Session`, kept in a `gr.State`. The engine and the LLM client are shared.
 - **`ui/i18n.py`** has the English and Italian strings, and **`ui/names.py`** the readable names of the graph ids (events, strategies, emotions, goals, states, standards) and of the appraisal values. Both languages must have the same keys, and a test checks it. Ids the page does not know, such as a standard added in the profile, fall back to their own name.
 
-## Where a voice front end plugs in
+## Voice
 
-Speech input only has to produce the text the user said. From there:
+The Conversation tab has a **Speak to the robot** section when an LLM (or `--offline-demo`) is on:
 
-```python
-from contextcue.ui.session import chat_turn
+- **Push to talk:** press *Record*, speak, press *Stop*, or upload a WAV. The handler transcribes the audio and calls the same `chat_turn` as the *Send* button, so the summary, the trace and the feedback work in the same way for voice and text. Typing always stays available.
+- **The robot says:** the reply, spoken in the language the user spoke, and played automatically.
+- **Test clips:** the three demo sentences in English and Italian, and silence, for a demo without a microphone.
+- **Stop** cancels the turn at the next stage and silences the reply.
+- The providers in use are named on the page, and **Simulated speech** is shown in bold when the recogniser or the voice is simulated.
 
-turn = chat_turn(services, session, transcribed_text)
-speak(turn.reply)                 # text to speech
+```bash
+contextcue-ui --store memory --offline-demo --stt simulated   # reproducible, no microphone needed
+contextcue-ui --store memory --stt whisper                    # real local recognition ([voice] extra), any LLM
 ```
 
-In the page, the simplest way is a `gr.Audio(sources=["microphone"])` next to the text box. Its handler transcribes the audio and calls the same `on_chat` function as the Send button, so the trace and the feedback work in the same way for voice and text.
+The behaviour is `voice_chat_turn` in `ui/session.py`; failures, providers and the robot runner are described in [voice.md](voice.md), and what is kept in [privacy.md](privacy.md).
+
+## Interest presets
+
+The **Robot profile** tab has an *Interests* section: a preset (*As in the graph*, *Nature lover*, *Sociable*, *Calm, indoors*) fills the ticks of the robot's interests, which can then be edited. *Apply* sets them for the session only. They reach the engine as `active_interests`, so only those interests feed the interest pathway, and the trace says `interest_source: context`. With the nature preset, a sad user who says they are bored gets *Suggest gardening* instead of *Suggest a video call*. Presets never touch the feasibility rules: with a low battery, the walk stays excluded.
 
 ## Known limits
 

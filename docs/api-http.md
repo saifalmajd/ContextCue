@@ -56,4 +56,19 @@ Excluded candidates carry their reasons:
 {"id": "suggest_gardening", "rule": "right_to_decline", "detail": "the user declined gardening; the robot does not push it again"}
 ```
 
+A context can set the robot's active interests for one decision (for example from a profile preset); left out, the interests stored in the graph are used:
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/v1/decide -H 'content-type: application/json' \
+  -d '{"robot_id": "aria", "event": {"type": "user_expresses_boredom"}, "user_emotion": "sadness",
+       "active_interests": ["interest_gardening", "interest_walking"]}' \
+  | jq '{chosen: .chosen.id, source: .trace.resolved.interest_source, interests: .trace.resolved.triggering_interests}'
+```
+
+```json
+{"chosen": "suggest_gardening", "source": "context", "interests": ["interest_gardening", "interest_walking"]}
+```
+
+Without `active_interests` the same request chooses `suggest_video_call_family`. An unknown interest id answers 404 with `"label": "Interest"`.
+
 To call the API from TypeScript, use [`contextcue-client`](../packages/contextcue-js/README.md).

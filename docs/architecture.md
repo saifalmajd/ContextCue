@@ -10,10 +10,16 @@ flowchart TB
         PY["Python code"]
         HTTP["HTTP clients<br/>(contextcue-client for TypeScript)"]
         AG["MCP clients<br/>(agents)"]
+        USR["A person<br/>(browser, typed or spoken)"]
+        BOT["A robot<br/>(simulator today)"]
     end
     subgraph Adapters["Adapters (optional extras)"]
         SRV["contextcue.server<br/>FastAPI, [server]"]
         MCP["contextcue.mcp<br/>5 tools, [mcp]"]
+        UI["contextcue.ui<br/>Gradio, [ui]"]
+        VOICE["contextcue.voice<br/>speech in/out, [voice]"]
+        ROBOT["contextcue.robot<br/>adapters, supervised turn"]
+        AGENT["contextcue.agent<br/>OCC appraisal + LLM, [llm]"]
     end
     subgraph Core["Core library: contextcue"]
         ENG["Engine<br/>decide · explain · what_if<br/>record_experience · set_robot_state"]
@@ -30,6 +36,10 @@ flowchart TB
     PY --> ENG
     HTTP --> SRV --> ENG
     AG --> MCP --> ENG
+    USR --> UI --> AGENT --> ENG
+    UI --> VOICE
+    BOT --> ROBOT --> VOICE
+    ROBOT --> UI
     ENG --> FEAS
     ENG --> MOD
     ENG --> STORE
@@ -38,7 +48,7 @@ flowchart TB
     SEED --> ONT -->|"GraphDocument"| STORE
 ```
 
-Dependencies point one way. The server and the MCP wrapper import the core, and the core imports neither of them. It also imports no web framework, no HTTP or LLM client, no clock and no random module. `tests/test_package.py` checks this by reading the import statements of every core module.
+Dependencies point one way. The server, the MCP wrapper, the agent layer, the interface, voice and the robot adapters import the core, and the core imports none of them. It also imports no web framework, no HTTP or LLM client, no clock and no random module. `tests/test_package.py` checks this by reading the import statements of every core module.
 
 ## From seed to graph
 

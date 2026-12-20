@@ -23,6 +23,43 @@ Releases are made by the maintainers. **Nothing is published automatically from 
    - add an `NPM_TOKEN` secret, or configure npm trusted publishing.
 7. Create the GitHub release from the tag, with the CHANGELOG section as its notes.
 
+## Local release artifacts
+
+Build and check everything without publishing anything:
+
+```bash
+python3 -m venv /tmp/cc-release && . /tmp/cc-release/bin/activate
+pip install build twine
+cd packages/contextcue && rm -rf dist && python -m build && twine check dist/*
+unzip -l dist/*.whl | grep voice/samples                 # the seven test clips must be in the wheel
+cd ../contextcue-js && npm ci && npm test && npm pack     # contextcue-client-<version>.tgz
+docker compose build server                              # the server image
+```
+
+Then install the wheel alone in a fresh environment and run the offline demo, which needs no key, no microphone and no network:
+
+```bash
+python3 -m venv /tmp/cc-check && . /tmp/cc-check/bin/activate
+pip install "packages/contextcue/dist/contextcue-<version>-py3-none-any.whl[ui]"
+contextcue-robot --offline-demo --yes --sample pill_it --sample gardening_en --states low_battery
+contextcue-ui --store memory --offline-demo        # http://127.0.0.1:7860
+```
+
+`dist/` is git-ignored. The artifacts are not uploaded anywhere by these steps.
+
+## Deployment
+
+ContextCue is meant to run **next to the robot, on one machine or a private network**, not as a public service.
+
+| What | How |
+|---|---|
+| Engine and HTTP API | `docker compose up -d --build --wait`, then `docker compose exec server contextcue seed`. Both services bind to 127.0.0.1. Set `CONTEXTCUE_API_TOKEN` before exposing the API to anything else, and turn Neo4j authentication on (`NEO4J_AUTH`, then `CONTEXTCUE_NEO4J_USER` and `CONTEXTCUE_NEO4J_PASSWORD`) |
+| Interface with voice | On the computer with the microphone and speaker: `pip install "contextcue[ui,voice]"`, then `contextcue-ui --store neo4j` (or `--store memory`). The browser needs a secure origin for the microphone: 127.0.0.1 works, a remote address needs HTTPS in front of it |
+| Robot runner | `contextcue-robot --adapter desktop ...` today; a robot-specific adapter once the robot is confirmed (see [voice.md](voice.md)). Always with an operator present |
+| LLM keys | from the environment of the process that needs them (`GEMINI_API_KEY`, ...), never in files of the repository or in images |
+
+Do not use `contextcue-ui --share` with real users: it opens a public link.
+
 ## Versioning
 
 Versions follow semantic versioning:

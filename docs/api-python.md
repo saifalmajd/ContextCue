@@ -61,6 +61,7 @@ Every method accepts either the pydantic model or a plain dict.
 | `user_emotion` | `str \| None` | one of the 32 Plutchik emotions |
 | `robot_emotion` | `str \| None` | override; by default the event's `ELICITS` emotion |
 | `robot_states` | `list[str] \| None` | override; by default the robot's stored states |
+| `active_interests` | `list[str] \| None` | override; by default the robot's interests whose `active` flag is set. Given, exactly these interests feed the interest pathway, and the trace says `interest_source: context` |
 | `declined_activities` | `list[Activity]` | right to decline, for this interaction |
 | `user_preferences` | `list[UserPreference]` | `{activity \| strategy_kind, strength: avoid \| dislike}` |
 

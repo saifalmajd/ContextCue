@@ -22,10 +22,12 @@ ContextCue does **not** understand language and does **not** write the robot's r
 ## Contents
 
 - [What you get](#what-you-get)
+- [Voice demo (no Docker, no key)](#voice-demo-no-docker-no-key)
 - [Quickstart (five minutes)](#quickstart-five-minutes)
 - [Architecture](#architecture)
 - [How a decision is made](#how-a-decision-is-made)
 - [Usage](#usage): [Python](#python), [HTTP](#http), [MCP](#mcp), [TypeScript](#typescript)
+- [Agent layer](#agent-layer-occ-and-llm), [interface](#interface), [voice and robot](#voice-and-robot)
 - [Deviations from the paper](#deviations-from-the-paper)
 - [Evaluation](#evaluation)
 - [Limitations](#limitations)
@@ -40,8 +42,44 @@ ContextCue does **not** understand language and does **not** write the robot's r
 | `contextcue[server]` | [`contextcue.server`](packages/contextcue/src/contextcue/server/app.py) | FastAPI server with an [OpenAPI schema](packages/contextcue/openapi.json) |
 | `contextcue[mcp]` | [`contextcue.mcp`](packages/contextcue/src/contextcue/mcp/server.py) | Least-privilege MCP server: three read-only tools and the two enrichment writes |
 | `contextcue-client` (npm) | [`packages/contextcue-js`](packages/contextcue-js) | TypeScript client for the HTTP API, no runtime dependencies |
+| `contextcue[ui]`, `[voice]` | [`contextcue.ui`](packages/contextcue/src/contextcue/ui), [`contextcue.voice`](packages/contextcue/src/contextcue/voice) | Gradio interface in English and Italian, with push-to-talk voice; local Whisper with `[voice]` |
+| Robot adapters | [`contextcue.robot`](packages/contextcue/src/contextcue/robot) | Adapter protocol, simulator, desktop adapter, and the supervised `contextcue-robot` runner |
 | Docker | [`Dockerfile`](packages/contextcue/Dockerfile), [`docker-compose.yml`](docker-compose.yml) | Server image and a local stack of Neo4j plus the server |
-| Docs | [`docs/`](docs) | [Architecture](docs/architecture.md), [ontology](docs/ontology.md), [Python API](docs/api-python.md), [HTTP API](docs/api-http.md), [MCP](docs/mcp.md), [evaluation](docs/evaluation.md) |
+| Docs | [`docs/`](docs) | [Architecture](docs/architecture.md), [ontology](docs/ontology.md), [Python API](docs/api-python.md), [HTTP API](docs/api-http.md), [MCP](docs/mcp.md), [evaluation](docs/evaluation.md), [setup](docs/setup.md), [voice and robot](docs/voice.md), [demo](docs/demo.md), [tests](docs/testing.md), [privacy](docs/privacy.md), [troubleshooting](docs/troubleshooting.md) |
+
+## Voice demo (no Docker, no key)
+
+One spoken turn, end to end, on any computer with Python 3.11 or later. No API key, no microphone and no network are needed after the install.
+
+```bash
+git clone https://github.com/Syf-Almjd/ContextCue.git
+cd ContextCue
+python3 -m venv .venv && . .venv/bin/activate
+pip install -e "packages/contextcue[ui,llm,voice]"
+
+# The interface: open http://127.0.0.1:7860, Conversation tab, then a button under "Test clips (no microphone needed)"
+contextcue-ui --store memory --offline-demo --stt simulated
+
+# The same turn for a robot, from the terminal (simulated robot)
+contextcue-robot --offline-demo --yes --sample pill_it --sample gardening_en --states low_battery
+```
+
+`--offline-demo` replaces the LLM with a scripted one that knows the three demo sentences, and `--stt simulated` recognises the bundled test clips. Both are labelled as simulated on the page. Leave `--stt` out to use local Whisper, which also understands your own voice in English or Italian. Without `[voice]`, the page falls back to the simulated recogniser on its own. The full walkthrough is in [docs/demo.md](docs/demo.md).
+
+<p align="center"><img src="docs/assets/voice-turn.png" alt="The Conversation tab after a spoken turn: the transcript, the robot's spoken reply with its audio player, and the decision with its trace" width="900"></p>
+
+```mermaid
+flowchart LR
+    MIC["Push to talk<br/>(browser or robot mic)"] --> STT["Speech to text<br/>Whisper · simulated"]
+    STT --> TURN["chat_turn<br/>same as typed chat"]
+    TYPE["Typed text"] --> TURN
+    TURN --> LLM1["LLM reads the situation"]
+    LLM1 --> ENG["Engine decides<br/>what is feasible"]
+    ENG --> LLM2["LLM picks among the feasible<br/>and phrases the reply"]
+    LLM2 --> TTS["Text to speech<br/>say · espeak · simulated"]
+    TTS --> OUT["Browser audio<br/>or robot speaker"]
+    OUT --> STOP["Safe stop<br/>(robot turn)"]
+```
 
 ## Quickstart (five minutes)
 
@@ -242,7 +280,13 @@ The optional `contextcue.agent` package (`pip install "contextcue[llm]"`) puts a
 - the robot profile;
 - feedback saved as experiences.
 
-Every result shows its trace. The labels switch between English and Italian. With `--offline-demo` it runs without an API key. Details in [docs/ui.md](docs/ui.md).
+Every result shows its trace. The labels switch between English and Italian. With `--offline-demo` it runs without an API key. The Robot profile tab has editable interest presets (nature lover, sociable, calm indoors) that change what the robot proposes for the rest of the session. Details in [docs/ui.md](docs/ui.md).
+
+## Voice and robot
+
+The conversation tab takes speech as well as text. A recording is transcribed, goes through exactly the same turn as typed text, and the reply is spoken back in the language the user spoke. Silence, a missing microphone, a timeout, the Stop button or a failing provider end the turn with a short message and no decision. Recordings are deleted as soon as they are read. See [docs/voice.md](docs/voice.md) and [docs/privacy.md](docs/privacy.md).
+
+For a robot, `contextcue.robot` defines a small adapter: capabilities, state, audio in and out, and a safe stop. There is no movement call. `contextcue-robot` runs supervised turns (listen, decide, the operator approves, speak, stop) on the simulator or on this computer's speaker. A real robot's adapter is added once the robot and its SDK are confirmed; nothing here has run on a robot yet.
 
 ## Deviations from the paper
 
@@ -270,7 +314,7 @@ The numbers below were measured with [`scripts/measure.py`](scripts/measure.py) 
 | HTTP `POST /v1/decide` (Docker), p50 / p95 | 15.5 / 41.03 ms |
 | Constraint sweep: 5,940 contexts (all events × 10 emotions × state sets × declined sets) | **0** hard-constraint violations in the chosen strategy |
 | Determinism | byte-identical decisions across repeated calls, fresh stores, permuted input lists, and Neo4j versus in-memory |
-| Test suite | 214 pytest tests and 15 TypeScript tests; **96.4%** line and branch coverage of the `contextcue` package |
+| Test suite | 334 pytest tests with Neo4j and every extra, 15 TypeScript tests; **88%** line and branch coverage of the `contextcue` package, which now includes the interface, voice and robot code (see [docs/testing.md](docs/testing.md)) |
 
 The paper reports graph queries below 20 ms. Each ContextCue query is well under that; a whole decision issues about ten of them. These are correctness and latency checks on synthetic data. They say nothing about whether the chosen strategies help real people. See the limitations below.
 
@@ -282,7 +326,9 @@ The paper reports graph queries below 20 ms. Each ContextCue query is well under
 - **The ordering is one defensible choice.** It is deterministic and documented, not learned or validated, and ties fall back to the strategy id.
 - **Simple similarity and scope.** "Similar context" means the same context category. Declines last for the interaction the caller describes, and a past declined experience is not a lifelong ban. User preferences come with each request and are not stored in the graph.
 - **Single robot, single user, local only.** There is no multi-tenant isolation. The compose stack runs Neo4j without authentication on 127.0.0.1, which is fine for a laptop and wrong for a network.
-- **No language layer.** Perceiving the user's emotion and phrasing the reply are left to the caller.
+- **The language layer is optional and outside the core.** The engine itself neither reads language nor writes replies; the agent layer does both with an LLM. The reply text is not checked against the excluded strategies, only the choice is.
+- **Voice is tested on clean clips.** The bundled clips are synthetic speech. Real voices, accents, noise and older users' speech are untested, and local Whisper on a CPU takes a few seconds per turn.
+- **No robot yet.** Robot support is the simulator and the desktop adapter. No on-device test has been run.
 
 ## Project structure
 
@@ -302,7 +348,11 @@ ContextCue/
 │   │   │   ├── models.py           # Context, Decision, Trace
 │   │   │   ├── demo.py, cli.py
 │   │   │   ├── server/             # FastAPI ([server] extra)
-│   │   │   └── mcp/                # MCP ([mcp] extra)
+│   │   │   ├── mcp/                # MCP ([mcp] extra)
+│   │   │   ├── agent/              # OCC and LLM layer ([llm] extra)
+│   │   │   ├── ui/                 # Gradio interface ([ui] extra)
+│   │   │   ├── voice/              # speech in and out, test clips
+│   │   │   └── robot/              # robot adapters, supervised turn
 │   │   ├── tests/                  # pytest
 │   │   ├── openapi.json
 │   │   └── Dockerfile

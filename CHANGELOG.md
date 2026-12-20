@@ -4,6 +4,29 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Voice
+- `contextcue.voice`: push-to-talk voice for the interface. Speech is transcribed, then goes through the same `chat_turn` as typed text, so the decision, trace and feedback are identical, and the reply is spoken in the language the user spoke (English or Italian).
+- Replaceable providers behind two protocols, all local and free: faster-whisper (new `[voice]` extra), macOS `say`, `espeak-ng`, and a simulated recogniser and voice for a reproducible demo, labelled as simulated. Bundled test clips: the three demo sentences in both languages, and silence.
+- Silence, no audio, too-long clips, timeouts, Stop, recogniser and speech failures and an LLM outage end the turn with a short spoken message and no decision.
+- Privacy: recordings are deleted as soon as they are read, Gradio's audio cache is cleared after five minutes, and saved experiences leave out what was said aloud unless the user opts in. See [docs/privacy.md](docs/privacy.md).
+
+### Robot adapters
+- `contextcue.robot`: an adapter protocol (capabilities, state, audio in and out, safe stop; no movement), a simulator and a desktop adapter, and `supervised_turn`: listen, decide, an operator's approval, speak, and always the safe stop, also after a disconnect. `contextcue-robot` runs such turns. On-device results are pending: the target robot is not confirmed.
+
+### Engine
+- `Context.active_interests` (and in what-if changes): the robot's interests to treat as active for one decision, like `robot_states`. Additive: left out, nothing changes. The trace records `interest_source`. `openapi.json` and the TypeScript types gain the optional field; `GraphStore.query_interest_pathway` takes an optional list of interest ids.
+
+### Interface
+- Editable interest presets in the Robot profile tab (as in the graph, nature lover, sociable, calm indoors), applied per session through `active_interests`.
+- The interests table shows readable English names.
+
+### Agent layer
+- When every LLM provider fails after the situation was read, the choice and the reply fall back to the engine instead of failing the turn.
+- The scripted demo LLM also recognises transcripts that differ slightly from the demo sentences.
+
+### Docs
+- New: [setup and configuration](docs/setup.md), [voice and robot support](docs/voice.md), [demo steps](docs/demo.md), [tests](docs/testing.md), [privacy](docs/privacy.md), [troubleshooting](docs/troubleshooting.md). Release artifacts and deployment in [RELEASING.md](docs/RELEASING.md).
+
 ### LLM providers
 - `OpenAICompatibleClient` (Groq, OpenRouter, a local Ollama) and `FallbackLLM`, which moves to the next provider when one is busy or out of quota. `llm_from_env` builds the chain from the keys present or from `CONTEXTCUE_LLM`. The trace records which provider answered each call.
 
