@@ -39,7 +39,8 @@ How it behaves:
 - **Turn-taking in the browser.** The page measures the microphone level against the room's noise and starts an utterance after about 80 ms of speech; 0.76 s of quiet ends it. While the robot speaks, the user must be louder and speak for about 200 ms to interrupt, so the robot's own voice (after the browser's echo cancellation) does not cut it off. Headphones make this more reliable.
 - **Streaming speech.** The reply is split into sentences; the first is spoken as soon as it is synthesised, and the rest follow while it plays.
 - **Small talk decides nothing.** A greeting, thanks or "how are you" gets a short, warm reply that suggests nothing, and the engine is not asked (`Agent.converse` returns a `ChatTurn`). Anything about health, feelings, plans, family or a request goes through the engine as before.
-- **Written for speech.** Replies are one or two short sentences in the user's language, with formal but warm "Lei" in Italian, and no ids or technical words; the explanation is shown under *Why this reply*, not spoken. The last six exchanges are passed along so the wording follows on; the decision depends on the current sentence only (tested).
+- **Written for speech.** Replies are one or two short sentences in the user's language, with formal but warm "Lei" in Italian, and no ids or technical words; the explanation is shown under *Why this reply*, not spoken. The last six exchanges are passed along so the wording follows on, but they never change the decision (tested). What the user declined stays declined for the rest of the call, so the robot does not propose it again (tested).
+- **Pauses.** If the user pauses mid-sentence and goes on before the robot answers, the page sends both parts together, so the first half is not lost.
 - **Quiet failures.** Silence and short noises are ignored without a word. Every other failure is said out loud with the messages below, and never turns into a guessed decision.
 - **Labels.** The page shows which recogniser, voice and LLM are in use, and marks the offline demo's scripted replies and any simulated provider.
 
@@ -49,7 +50,9 @@ contextcue-call --download-voice                 # Kokoro's model, once (350 MB)
 contextcue-call --store memory --offline-demo    # http://127.0.0.1:7870/
 ```
 
-With `--offline-demo` the LLM is scripted: it knows the three demo situations (spoken in English or Italian) and answers small talk with a few fixed lines. An open conversation needs a real LLM (`GEMINI_API_KEY`, see [setup.md](setup.md)); local models on the development machine took 26–50 s a turn, too slow for a call.
+With `--offline-demo` the LLM is scripted: it knows the three demo situations (spoken in English or Italian) and answers greetings, thanks, goodbyes and "how are you" with a few fixed lines. Anything else gets a spoken "in this offline demo I only know a few situations", never a guessed reply. An open conversation needs a real LLM (`GEMINI_API_KEY`, see [setup.md](setup.md)). Local models on the development machine took 26–50 s a turn (`qwen2.5-coder:7b`; `qwen3.5:2b` gave no answer in 400 s), measured while other work kept the machine heavily loaded: worth measuring again on an idle machine, but well beyond a natural pause either way.
+
+The page refuses WebSocket connections from other web pages (a different `Origin`), so an open browser tab cannot drive the robot or write experiences. When a hosted LLM is configured, the page adds that what the user says is sent to its provider.
 
 ## One voice turn
 

@@ -328,3 +328,80 @@ def test_the_command_downloads_the_voice_on_request(monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setattr(tts_module, "download_kokoro", lambda: tmp_path)
     assert server.main(["--download-voice"]) == 0
+
+
+# --------------------------------------------------------------------------- what the review found
+
+
+def _situations(task: str, system: str, prompt: str) -> Any:
+    """An LLM that reads two situations, and gives bad answers to choose and narrate (the engine decides)."""
+    if task == "extract":
+        if "gardening" in prompt.rsplit('"""', 2)[-2]:
+            return {
+                "event_type": "user_declines_activity",
+                "target_activity": "gardening",
+                "declined_activities": ["gardening"],
+                "appraisal": {},
+                "reading": "The user does not want to garden.",
+            }
+        return {"event_type": "user_expresses_boredom", "user_emotion": "sadness", "appraisal": {}, "reading": "bored"}
+    return "not json"
+
+
+def test_a_decline_holds_for_the_rest_of_the_call() -> None:
+    app = create_app(_services(llm=ScriptedLLM(_situations)), console=False)
+    with TestClient(app) as c, c.websocket_connect("/ws") as ws:
+        ws.send_text(json.dumps({"type": "text", "text": "No gardening for me today"}))
+        _until(ws, "done")
+        ws.send_text(json.dumps({"type": "text", "text": "I'm so bored"}))
+        detail = _of(_until(ws, "done"), "robot")[0]["detail"]
+    assert detail["event"] == "user_expresses_boredom"
+    assert "suggest_gardening" in {x["id"] for x in detail["excluded"]}
+    assert detail["strategy"] != "suggest_gardening"
+    # a new call starts clean
+    with TestClient(app) as c, c.websocket_connect("/ws") as ws:
+        ws.send_text(json.dumps({"type": "text", "text": "I'm so bored"}))
+        detail = _of(_until(ws, "done"), "robot")[0]["detail"]
+    assert "suggest_gardening" not in {x["id"] for x in detail["excluded"]}
+
+
+def test_offline_an_unknown_sentence_is_said_to_be_outside_the_script(client: Any) -> None:
+    with client.websocket_connect("/ws") as ws:
+        ws.send_text(json.dumps({"type": "text", "text": "I fell down in the kitchen"}))
+        out = _until(ws, "done")
+    robot = _of(out, "robot")[0]
+    assert robot["detail"] == {"kind": "status", "status": "out_of_script"}
+    assert "offline demo" in robot["text"]
+
+
+@pytest.mark.parametrize(
+    ("text", "small"),
+    [
+        ("Hello", True),
+        ("Buongiorno, come sta?", True),
+        ("thank you so much", True),
+        ("How do I take my pill?", False),
+        ("I fell down in the kitchen", False),
+        ("Hi, my daughter called and she cannot come on Sunday anymore", False),
+    ],
+)
+def test_the_offline_demo_only_takes_real_small_talk_as_small_talk(text: str, small: bool) -> None:
+    from contextcue.agent.demo import is_small_talk
+
+    assert is_small_talk(text) is small
+
+
+def test_another_web_page_cannot_open_the_call(client: Any) -> None:
+    from starlette.websockets import WebSocketDisconnect
+
+    with pytest.raises(WebSocketDisconnect), client.websocket_connect("/ws", headers={"origin": "http://evil.example"}):
+        pass
+    with client.websocket_connect("/ws", headers={"origin": "http://testserver"}) as ws:
+        ws.send_text(json.dumps({"type": "text", "text": "Hello"}))
+        assert _of(_until(ws, "done"), "robot")
+
+
+def test_the_page_is_told_when_words_leave_the_computer() -> None:
+    assert describe(_services())["llm_hosted"] is False
+    hosted = ScriptedLLM(lambda *a: {}, name="gemini-3.5-flash-lite")
+    assert describe(_services(llm=hosted))["llm_hosted"] is True

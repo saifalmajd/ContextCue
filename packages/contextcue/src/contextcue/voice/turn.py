@@ -39,6 +39,7 @@ class VoiceStatus(StrEnum):
     TIMEOUT = "timeout"
     CANCELLED = "cancelled"
     LLM_UNAVAILABLE = "llm_unavailable"  # every configured LLM provider is down or out of quota
+    OUT_OF_SCRIPT = "out_of_script"  # the offline demo's scripted LLM does not know the sentence
     ERROR = "error"
 
 
@@ -53,6 +54,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         VoiceStatus.TIMEOUT: "That took too long, so I stopped. Please try again.",
         VoiceStatus.CANCELLED: "Stopped.",
         VoiceStatus.LLM_UNAVAILABLE: "Sorry, I can't think clearly right now. Please try again in a moment.",
+        VoiceStatus.OUT_OF_SCRIPT: "In this offline demo I only know a few situations. Try one of the test "
+        "sentences, or start me with a language model.",
         VoiceStatus.ERROR: "Something went wrong, so I stopped. Please try again.",
     },
     "it": {
@@ -65,6 +68,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         VoiceStatus.TIMEOUT: "Ci ho messo troppo, quindi mi sono fermato. Riprovi, per favore.",
         VoiceStatus.CANCELLED: "Fermato.",
         VoiceStatus.LLM_UNAVAILABLE: "Mi scusi, in questo momento non riesco a ragionare. Riprovi tra poco.",
+        VoiceStatus.OUT_OF_SCRIPT: "In questa demo offline conosco solo poche situazioni. Provi una delle frasi "
+        "di prova, oppure mi avvii con un modello linguistico.",
         VoiceStatus.ERROR: "Qualcosa non ha funzionato, quindi mi sono fermato. Riprovi, per favore.",
     },
 }

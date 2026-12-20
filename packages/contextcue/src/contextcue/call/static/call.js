@@ -13,6 +13,7 @@ const TEXT = {
     lost: "Connection lost. Reload the page to talk again.",
     privacy: "The microphone is on only during a conversation. Nothing you say is recorded or saved; " +
       "the robot remembers the last few exchanges until you end the conversation.",
+    hosted: " What you say is sent as text to the language model's provider.",
     scripted: "Offline demo: scripted replies (three situations and small talk)",
     simStt: "Simulated recognition: test clips only", simTts: "Simulated voice (chime)",
     voice: "Voice", hearingBy: "Recognition", chose: "What Aria decided", chatOnly: "Small talk: nothing to decide.",
@@ -30,6 +31,7 @@ const TEXT = {
     lost: "Connessione persa. Ricarichi la pagina per parlare di nuovo.",
     privacy: "Il microfono è acceso solo durante la conversazione. Nulla di ciò che dice viene registrato o " +
       "salvato; il robot ricorda gli ultimi scambi finché non termina la conversazione.",
+    hosted: " Ciò che dice viene inviato come testo al fornitore del modello linguistico.",
     scripted: "Demo offline: risposte preimpostate (tre situazioni e due chiacchiere)",
     simStt: "Riconoscimento simulato: solo registrazioni di prova", simTts: "Voce simulata (suono)",
     voice: "Voce", hearingBy: "Riconoscimento", chose: "Cosa ha deciso Aria",
@@ -48,6 +50,7 @@ const state = {
   lang: "en", phase: "idle", live: false, info: null, ws: null, ctx: null, out: null, analyser: null,
   stream: null, node: null, sources: [], playEnd: 0, replyDone: true, dropping: false, gen: 0,
   decode: Promise.resolve(), level: 0, detail: null, vadPausedUntil: 0,
+  pending: null,  // the utterance sent and not answered yet: a pause mid-sentence must not lose it
 };
 const t = (key) => TEXT[state.lang][key];
 
@@ -66,7 +69,7 @@ function render() {
   $("why-button").hidden = !state.detail;
   $("fb-yes").textContent = t("helped");
   $("fb-no").textContent = t("notNow");
-  $("privacy").textContent = t("privacy");
+  $("privacy").textContent = t("privacy") + (state.info && state.info.llm_hosted ? t("hosted") : "");
   setPhase(state.phase);
   renderLabels();
   renderDetail();
@@ -194,6 +197,7 @@ function onMessage(ev) {
   const msg = JSON.parse(ev.data);
   if (["state", "ignored", "user"].includes(msg.type)) state.dropping = false;
   if (state.dropping && ["robot", "done"].includes(msg.type)) return;
+  if (["robot", "ignored"].includes(msg.type)) state.pending = null;  // answered (or nothing to answer)
   switch (msg.type) {
     case "state": setPhase(msg.state); break;
     case "ignored": setPhase(state.live ? "listening" : "idle"); break;
@@ -264,6 +268,7 @@ async function playSample(key) {
   state.vadPausedUntil = performance.now() + (buf.duration + 0.4) * 1000;  // do not hear the clip as speech
   showLine("you-line", "");
   state.dropping = false;
+  state.pending = null;
   send({ type: "sample", key });
   setPhase("thinking");
 }
@@ -374,7 +379,15 @@ function endUtterance() {
   let o = 0;
   for (const b of blocks) { all.set(b, o); o += b.length; }
   state.dropping = false;
-  send(toPcm16k(all, state.ctx.sampleRate));
+  let pcm = new Int16Array(toPcm16k(all, state.ctx.sampleRate));
+  if (state.pending) {  // the user paused, then went on before the robot answered: send both parts together
+    const joined = new Int16Array(state.pending.length + 4800 + pcm.length);  // with 0.3 s between them
+    joined.set(state.pending, 0);
+    joined.set(pcm, state.pending.length + 4800);
+    pcm = joined;
+  }
+  state.pending = pcm;
+  send(pcm.buffer);
   setPhase("thinking");
 }
 
@@ -451,6 +464,7 @@ $("type-form").addEventListener("submit", (e) => {
   ensureAudio().resume();
   if (["speaking", "thinking"].includes(state.phase)) interrupt();
   state.dropping = false;
+  state.pending = null;
   $("type-input").value = "";
   showLine("you-line", `“${text}”`);
   send({ type: "text", text });

@@ -49,6 +49,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
 from contextcue.agent import AgentTurn, ChatTurn, LLMOutputError, LLMUnavailableError
+from contextcue.agent.demo import OutsideScriptError
 from contextcue.agent.steps import CHAT_FALLBACK
 from contextcue.ui.names import name, reason
 from contextcue.ui.session import Services, call_turn, new_session, record_feedback
@@ -83,6 +84,15 @@ def split_sentences(text: str) -> list[str]:
         else:
             out.append(carry)
     return out
+
+
+def same_origin(origin: str | None, host: str | None) -> bool:
+    """A browser's WebSocket must come from this page. Clients that send no Origin (scripts, tests) are allowed."""
+    if origin is None:
+        return True
+    from urllib.parse import urlsplit
+
+    return bool(host) and urlsplit(origin).netloc == host
 
 
 def _sample_keys() -> dict[str, Any]:
@@ -123,6 +133,7 @@ class Call:
         self.ws = ws
         self.session = new_session(services)
         self.history: list[tuple[str, str]] = []
+        self.declined: set[str] = set()  # what the user said no to in this call: never proposed again
         self.language = "en"
         self.task: asyncio.Task[None] | None = None
         self.cancel = threading.Event()
@@ -180,8 +191,13 @@ class Call:
             assert text is not None
             respond_limit = limits.respond if limits else 120.0
             turn = await asyncio.wait_for(
-                asyncio.to_thread(call_turn, self.services, self.session, text, list(self.history)), respond_limit
+                asyncio.to_thread(
+                    call_turn, self.services, self.session, text, list(self.history), sorted(self.declined)
+                ),
+                respond_limit,
             )
+            if isinstance(turn, AgentTurn):
+                self.declined.update(turn.context.declined_activities)
             reply = turn.reply.strip() or CHAT_FALLBACK[language]
             self.history = [*self.history, (text, reply)][-HISTORY:]
             await self.send(type="robot", text=reply, language=language, detail=turn_detail(turn, self.language))
@@ -192,6 +208,8 @@ class Call:
             await self._say(VoiceStatus.TIMEOUT, language, cancel)
         except LLMUnavailableError:
             await self._say(VoiceStatus.LLM_UNAVAILABLE, language, cancel)
+        except OutsideScriptError:
+            await self._say(VoiceStatus.OUT_OF_SCRIPT, language, cancel)
         except (SpeechError, LLMOutputError):
             await self._say(VoiceStatus.STT_FAILED, language, cancel)
         except Exception:
@@ -240,6 +258,8 @@ def describe(services: Services) -> dict[str, Any]:
         "tts_simulated": bool(voice and voice.tts and voice.tts.simulated),
         "llm": llm.name if llm else None,
         "llm_scripted": bool(llm and llm.name == "scripted-demo"),
+        # the user's words leave the computer: the page says so
+        "llm_hosted": bool(llm and any(p in llm.name.lower() for p in ("gemini", "groq", "openrouter"))),
         "samples": [{"key": k, "language": s.language, "text": s.text} for k, s in _sample_keys().items() if s.text],
     }
 
@@ -291,6 +311,9 @@ def create_app(services: Services, *, console: bool = True) -> FastAPI:
 
     @app.websocket("/ws")
     async def ws_call(ws: WebSocket) -> None:
+        if not same_origin(ws.headers.get("origin"), ws.headers.get("host")):
+            await ws.close(code=1008)  # another web page must not drive the robot or write experiences
+            return
         await ws.accept()
         call = Call(services, ws)
         try:

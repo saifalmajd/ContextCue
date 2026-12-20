@@ -53,7 +53,10 @@ Since the call page (same machine, under heavy load from other work):
 
 | Check | Result |
 |---|---|
-| CI's install (`[server,mcp,ui,dev]`), Python 3.11, with Neo4j | 372 passed, 4 skipped; coverage 91.0% against the 90% gate; ruff and `mypy --strict` clean (48 files) |
+| Every extra, Neo4j, Python 3.11 | **386 passed**, coverage 92% |
+| CI's install (`[server,mcp,ui,dev]`), Python 3.13, with Neo4j | 382 passed, 4 skipped (Whisper and Kokoro not installed); coverage 91.2% against the 90% gate; ruff, `mypy --strict` (48 files) and the demo step pass |
+| `contextcue-call --download-voice` into an empty folder, then a turn with `HF_HUB_OFFLINE=1` | 354 MB in about 4 minutes; the turn was heard, decided and spoken with no network access |
+| Wheel rebuilt | `twine check` passes; the call page's files are in it |
 | Call page in headless Chrome, fake microphone | English: heard, decided and spoken, back to listening by itself. Italian with an interruption: the robot stopped and answered the new utterance (see [voice.md](voice.md#results-so-far)) |
 
 ## By hand

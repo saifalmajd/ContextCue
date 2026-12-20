@@ -147,7 +147,8 @@ class Agent:
         """One turn of a conversation. Like :meth:`respond`, but small talk gets a :class:`ChatTurn`.
 
         ``history`` is the last exchanges as (user, robot) pairs, so the reply follows on
-        from them. It only shapes the wording: the decision depends on ``text`` alone.
+        from them. It only shapes the wording: the decision depends on ``text`` and the other arguments,
+        such as ``declined_activities``.
         """
         if self.llm is None:
             raise ValueError("converse() needs an LLM")

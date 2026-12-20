@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from contextcue.agent.llm import ScriptedLLM
+from contextcue.agent.llm import LLMOutputError, ScriptedLLM
 from contextcue.agent.pipeline import AgentTurn
 from contextcue.agent.steps import SMALL_TALK
 
@@ -148,40 +148,60 @@ _ITALIAN = {
     "sono", "che", "non", "mi", "va", "piacere", "tutto", "oggi", "lei", "anche", "molto", "allora", "dopo",
 }  # fmt: skip
 
-#: Canned small talk of the scripted demo LLM, by what the user seems to say. Not generated: labelled as scripted.
-SMALL_TALK_REPLIES: list[tuple[set[str], str, str]] = [
+#: Canned small talk of the scripted demo LLM: (phrases, English reply, Italian reply). Not generated, and
+#: labelled as scripted on the pages. A sentence is small talk only if it is short and contains one of the phrases.
+SMALL_TALK_REPLIES: list[tuple[tuple[str, ...], str, str]] = [
     (
-        {"thanks", "thank", "grazie"},
+        ("thanks", "thank you", "grazie"),
         "You're welcome, any time.",
         "Si figuri, è un piacere.",
     ),
     (
-        {"bye", "goodbye", "night", "arrivederci", "buonanotte", "dopo"},
+        ("bye", "goodbye", "good night", "see you", "arrivederci", "buonanotte", "a dopo", "a più tardi"),
         "Bye for now. I'm right here whenever you need me.",
         "A più tardi, allora. Sono qui quando vuole.",
     ),
     (
-        {"how", "come"},
+        ("how are you", "how's it going", "come sta", "come stai", "come va"),
         "I'm well, thanks for asking. And you, how's your day going?",
         "Sto bene, grazie che me lo chiede. E Lei, come va la giornata?",
     ),
     (
-        {"hello", "hi", "hey", "morning", "evening", "ciao", "buongiorno", "buonasera", "salve"},
+        ("hello", "hi", "hey", "good morning", "good evening", "ciao", "buongiorno", "buonasera", "salve"),
         "Hello! It's lovely to hear from you. How are you feeling today?",
         "Buongiorno! Che piacere sentirLa. Come si sente oggi?",
     ),
 ]
 SMALL_TALK_DEFAULT = ("I'm listening. Tell me more.", "La ascolto. Mi racconti pure.")
+SMALL_TALK_MAX_WORDS = 8
+
+
+class OutsideScriptError(KeyError, LLMOutputError):
+    """The scripted demo LLM does not know this sentence: it is neither a demo situation nor small talk."""
+
+
+def _small_talk(text: str) -> tuple[str, str] | None:
+    words = _words(text)
+    if not words or len(words) > SMALL_TALK_MAX_WORDS:
+        return None
+    padded = f" {' '.join(words)} "
+    for phrases, en, it in SMALL_TALK_REPLIES:
+        if any(f" {' '.join(_words(p))} " in padded for p in phrases):
+            return en, it
+    return None
+
+
+def is_small_talk(text: str) -> bool:
+    """Whether the scripted demo LLM treats ``text`` as small talk."""
+    return _small_talk(text) is not None
 
 
 def small_talk_reply(text: str) -> str:
     """The scripted reply to small talk, in English or Italian."""
     words = set(_words(text))
     italian = len(words & _ITALIAN) > 0 and not words & {"hello", "the", "you", "thanks", "how"}
-    for keys, en, it in SMALL_TALK_REPLIES:
-        if words & keys:
-            return it if italian else en
-    return SMALL_TALK_DEFAULT[1] if italian else SMALL_TALK_DEFAULT[0]
+    en, it = _small_talk(text) or SMALL_TALK_DEFAULT
+    return it if italian else en
 
 
 def _user_said(prompt: str) -> str:
@@ -225,9 +245,12 @@ def scripted_llm() -> ScriptedLLM:
         try:
             s, spoke_italian = find(_user_said(prompt) if task == "narrate" else prompt)
         except KeyError:
-            if task == "extract" and SMALL_TALK_MARK in system:
+            said = prompt.rsplit('"""', 2)[-2] if prompt.count('"""') >= 2 else prompt
+            if task == "extract" and SMALL_TALK_MARK in system and is_small_talk(said):
                 return {"event_type": SMALL_TALK, "appraisal": {}, "reading": "The user is making small talk."}
-            raise
+            raise OutsideScriptError(
+                "the scripted demo LLM only knows the demo situations and a little small talk"
+            ) from None
         italian = spoke_italian if task == "narrate" else ("in Italian" in system)
         if task == "extract":
             return {**s.extraction, "reading": s.reading_it} if italian else s.extraction
