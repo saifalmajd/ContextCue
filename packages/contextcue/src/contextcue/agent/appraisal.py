@@ -101,10 +101,15 @@ class _Model(BaseModel):
 
 
 class Standard(_Model):
-    """A norm the robot judges actions by (OCC "standards")."""
+    """A norm the robot judges actions by (OCC "standards").
+
+    ``applies_to`` says whose actions the norm is about: the user's, the robot's
+    or anyone's. A judgement on someone else's action is ignored.
+    """
 
     id: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
     description: str
+    applies_to: Literal["user", "robot", "any"] = "any"
 
 
 class GoalEffect(_Model):
@@ -192,7 +197,7 @@ def appraise(
     unknown goal or standard are ignored and listed in ``notes``.
     """
     notes: list[str] = []
-    known_standards = {s.id for s in standards}
+    known_standards = {s.id: s for s in standards}
 
     # ---- consequences of events for the robot's goals (desirability)
     best: dict[str, tuple[float, str]] = {}
@@ -244,6 +249,12 @@ def appraise(
         if frame.agent == "environment":
             notes.append(f"ignored judgement on {j.standard!r}: nobody acted, so there is no agent to judge")
             continue
+        target = known_standards[j.standard].applies_to
+        if target not in ("any", frame.agent):
+            notes.append(
+                f"ignored judgement on {j.standard!r}: it is about the {target}'s actions, not the {frame.agent}'s"
+            )
+            continue
         score = DEGREE_WEIGHT[j.degree]
         why = f"the {frame.agent}'s action {j.verdict} the standard {j.standard} ({j.degree})"
         if j.verdict == "upholds" and (praise is None or score > praise[0]):
@@ -291,21 +302,26 @@ DEFAULT_STANDARDS: tuple[Standard, ...] = (
     Standard(
         id="respect_user_autonomy",
         description="The user's own choices are legitimate, including saying no to the robot.",
+        applies_to="user",
     ),
     Standard(
         id="user_cares_for_health",
         description="The user looks after their health: medication, hydration, rest and movement.",
+        applies_to="user",
     ),
     Standard(
         id="ask_for_help_when_needed",
         description="Asking for help when something is hard is a sensible thing to do.",
+        applies_to="user",
     ),
     Standard(
         id="robot_keeps_commitments",
         description="The robot does what it said it would do, such as reminders, on time.",
+        applies_to="robot",
     ),
     Standard(
         id="robot_respects_user",
         description="The robot never pressures, scolds or embarrasses the user.",
+        applies_to="robot",
     ),
 )

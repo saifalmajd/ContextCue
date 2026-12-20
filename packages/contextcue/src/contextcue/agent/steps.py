@@ -52,7 +52,11 @@ Then appraise it from the robot's point of view, following the OCC model of emot
 - prospect: 'current' if the consequence has already happened, 'future' if it is only expected, with its likelihood;
 - user_fortune: whether the event is good or bad for the user;
 - agent: who caused the event (user, robot or environment);
-- standards: whether the agent's action upholds or violates the robot's standards.
+- standards: whether the agent's action upholds or violates the robot's standards; judge only standards that are
+  about the actions of that agent ('about_actions_of'). Judge only a concrete action that the text describes
+  (taking or skipping a medicine, saying no, asking for help, breaking a promise). Expressing a feeling, or
+  something that others did, is not an action of the user: in that case leave standards empty. Do not judge the
+  user unless the text gives a clear reason; most situations need no judgement at all.
 How to choose the event type: when several fit, pick the most specific one, the one that names the cause of
 what the user feels (for example, missing family or friends is loneliness rather than generic sadness).
 How to fill goal_effects: list every goal the event bears on, not only the most obvious one; each event type
@@ -65,7 +69,9 @@ def _extract_prompt(cfg: AgentConfig, text: str, observations: list[str]) -> str
     catalogue = {
         "event_types": [{"id": e.id, "name": e.name, "actor": e.actor, "concerns": e.concerns} for e in cfg.events],
         "goals": [{"id": g.id, "priority": g.priority, "description": g.description} for g in cfg.goals],
-        "standards": [{"id": s.id, "description": s.description} for s in cfg.standards],
+        "standards": [
+            {"id": s.id, "description": s.description, "about_actions_of": s.applies_to} for s in cfg.standards
+        ],
         "activities": cfg.activities,
         "emotions": cfg.emotions,
     }
@@ -78,6 +84,7 @@ def _extract_prompt(cfg: AgentConfig, text: str, observations: list[str]) -> str
 
 def _check_extraction(cfg: AgentConfig) -> Callable[[Extraction], list[str]]:
     goals, standards = set(cfg.goal_priorities), {s.id for s in cfg.standards}
+    by_id = {s.id: s for s in cfg.standards}
 
     def check(x: Extraction) -> list[str]:
         problems = []
@@ -90,6 +97,12 @@ def _check_extraction(cfg: AgentConfig) -> Callable[[Extraction], list[str]]:
                 problems.append(f"activity {act!r} is not one of {cfg.activities}")
         problems += [f"unknown goal {g.goal!r}" for g in x.appraisal.goal_effects if g.goal not in goals]
         problems += [f"unknown standard {s.standard!r}" for s in x.appraisal.standards if s.standard not in standards]
+        for j in x.appraisal.standards:
+            target = by_id[j.standard].applies_to if j.standard in by_id else "any"
+            if target not in ("any", x.appraisal.agent):
+                problems.append(
+                    f"standard {j.standard!r} is about the {target}'s actions, but agent is {x.appraisal.agent!r}"
+                )
         return problems
 
     return check
@@ -152,7 +165,8 @@ feasible. Choose the one that best fits the situation, using the robot's OCC app
 stake, the user's fortune and the standards involved) and the user's emotion. Respect the user's right to decline.
 When the situation names a cause (a person, an activity, a need), prefer the candidate that addresses that cause
 over a generic distraction. Otherwise prefer the engine's ranking unless the appraisal gives a clear reason to
-choose differently. Write the rationale in {language}."""
+choose differently. Write the rationale in {language}, in plain words: name strategies, goals and
+emotions as a person would, not by their ids."""
 
 
 def _candidate_view(c: Candidate) -> dict[str, object]:
@@ -286,7 +300,8 @@ Write 'reply' and 'explanation' in the language of 'user_said', so the user is a
 if 'user_said' is empty, write in {language}.
 'reply' is what you say to the user now: short (one to three sentences), kind, simple words, following the chosen
 strategy, never pushing an activity the user declined. 'explanation' tells the user, in the first person and in two
-or three sentences, why you acted this way. Use only the facts given; do not add new ones."""
+or three sentences, why you acted this way. Use only the facts given; do not add new ones. Do not assume the user's
+gender: avoid gendered words such as "cara" or "caro" unless the user's own words make it clear."""
 
 
 def narrate(

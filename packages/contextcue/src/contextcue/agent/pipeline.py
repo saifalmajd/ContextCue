@@ -42,6 +42,7 @@ class LLMExchange(BaseModel):
     attempt: int
     prompt: str
     response: str
+    provider: str = ""
 
 
 class AgentTurn(BaseModel):
@@ -65,7 +66,10 @@ class AgentTurn(BaseModel):
 
 
 def _exchanges(calls: list[LLMCall]) -> list[LLMExchange]:
-    return [LLMExchange(task=c.task, attempt=c.attempt, prompt=c.prompt, response=c.response) for c in calls]
+    return [
+        LLMExchange(task=c.task, attempt=c.attempt, prompt=c.prompt, response=c.response, provider=c.provider)
+        for c in calls
+    ]
 
 
 class Agent:

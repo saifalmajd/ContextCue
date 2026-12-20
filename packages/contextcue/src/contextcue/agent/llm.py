@@ -102,6 +102,7 @@ class LLMCall:
     prompt: str
     response: str
     attempt: int
+    provider: str = ""
 
 
 @dataclass
@@ -111,10 +112,21 @@ class CallLog:
     calls: list[LLMCall] = field(default_factory=list)
 
 
+def _strip_thinking(text: str) -> str:
+    """Remove the reasoning block that thinking models (Qwen3, DeepSeek-R1 on Ollama) put before the answer."""
+    return re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
+
+
 def _strip_fences(text: str) -> str:
-    """Remove a Markdown code fence around a JSON answer, if the model added one."""
+    """Remove a reasoning block and a Markdown code fence around a JSON answer, if the model added them."""
+    text = _strip_thinking(text)
     match = re.search(r"```(?:json)?\s*(.*?)```", text, flags=re.DOTALL)
     return match.group(1).strip() if match else text.strip()
+
+
+def _provider(llm: LLMClient) -> str:
+    """Which model answered the last call: the fallback chain says, a single client is itself."""
+    return str(getattr(llm, "last_provider", "") or llm.name)
 
 
 def ask_json(
@@ -139,7 +151,7 @@ def ask_json(
     for attempt in (1, 2):
         raw = llm.generate(task, full_system, current, json_mode=True)
         if log is not None:
-            log.calls.append(LLMCall(task=task, prompt=current, response=raw, attempt=attempt))
+            log.calls.append(LLMCall(task, current, raw, attempt, _provider(llm)))
         try:
             parsed = model.model_validate_json(_strip_fences(raw))
         except ValidationError as err:
@@ -160,8 +172,8 @@ def ask_text(llm: LLMClient, task: str, system: str, prompt: str, log: CallLog |
     """Ask ``llm`` for free text."""
     raw = llm.generate(task, system, prompt, json_mode=False)
     if log is not None:
-        log.calls.append(LLMCall(task=task, prompt=prompt, response=raw, attempt=1))
-    return raw.strip()
+        log.calls.append(LLMCall(task, prompt, raw, 1, _provider(llm)))
+    return _strip_thinking(raw)
 
 
 class GeminiClient:
@@ -171,7 +183,13 @@ class GeminiClient:
     variable; the model from ``model`` or ``CONTEXTCUE_GEMINI_MODEL``.
     """
 
-    def __init__(self, api_key: str | None = None, model: str | None = None, temperature: float = 0.2) -> None:
+    def __init__(
+        self,
+        api_key: str | None = None,
+        model: str | None = None,
+        temperature: float = 0.2,
+        retry_delays: Sequence[float] = RETRY_DELAYS,
+    ) -> None:
         try:
             from google import genai
         except ImportError as err:  # pragma: no cover - depends on the extra
@@ -182,6 +200,7 @@ class GeminiClient:
         self.model = model or os.environ.get("CONTEXTCUE_GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
         self.name = f"gemini:{self.model}"
         self.temperature = temperature
+        self.retry_delays = tuple(retry_delays)
         self._client = genai.Client(api_key=key)
 
     def generate(self, task: str, system: str, prompt: str, *, json_mode: bool) -> str:  # pragma: no cover - network
@@ -197,7 +216,7 @@ class GeminiClient:
             response = self._client.models.generate_content(model=self.model, contents=prompt, config=config)
             return response.text or ""
 
-        return call_with_retries(call)
+        return call_with_retries(call, self.retry_delays)
 
 
 Handler = Callable[[str, str, str], "str | dict[str, Any]"]
@@ -220,8 +239,156 @@ class ScriptedLLM:
         return json.dumps(out, ensure_ascii=False) if isinstance(out, dict) else out
 
 
-def llm_from_env() -> LLMClient | None:
-    """A :class:`GeminiClient` when ``GEMINI_API_KEY`` is set, otherwise ``None``."""
-    if os.environ.get("GEMINI_API_KEY"):
-        return GeminiClient()
-    return None
+class ProviderHTTPError(RuntimeError):
+    """An HTTP error from an OpenAI-compatible provider; ``code`` drives :func:`call_with_retries`."""
+
+    def __init__(self, code: int, detail: str) -> None:
+        super().__init__(f"HTTP {code}: {detail}")
+        self.code = code
+
+
+class OpenAICompatibleClient:
+    """Any provider with an OpenAI-style ``/chat/completions`` endpoint.
+
+    Groq, OpenRouter and a local Ollama all speak it, so one client covers them
+    (see :data:`PROVIDERS`). Uses ``httpx``, installed with the ``[llm]`` extra.
+    """
+
+    def __init__(
+        self,
+        base_url: str,
+        model: str,
+        api_key: str | None = None,
+        name: str | None = None,
+        temperature: float = 0.2,
+        timeout: float = 60.0,
+        retry_delays: Sequence[float] = RETRY_DELAYS,
+        transport: Any = None,
+        sleep: Callable[[float], None] | None = None,
+        no_think: bool | None = None,
+    ) -> None:
+        import httpx
+
+        headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        self._http = httpx.Client(base_url=base_url.rstrip("/"), headers=headers, timeout=timeout, transport=transport)
+        self.model = model
+        self.name = name or f"{base_url}:{model}"
+        self.temperature = temperature
+        self.retry_delays = tuple(retry_delays)
+        self._sleep = sleep
+        # Qwen3 reasons at length before answering unless told not to; our steps do not need it,
+        # and on a laptop it doubles the time of a turn.
+        self.no_think = model.lower().startswith("qwen3") if no_think is None else no_think
+
+    def generate(self, task: str, system: str, prompt: str, *, json_mode: bool) -> str:
+        import httpx
+
+        if self.no_think:
+            prompt = f"{prompt}\n/no_think"
+        body: dict[str, Any] = {
+            "model": self.model,
+            "temperature": self.temperature,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+        }
+        if json_mode:
+            body["response_format"] = {"type": "json_object"}
+
+        def call() -> str:
+            try:
+                r = self._http.post("/chat/completions", json=body)
+            except httpx.TransportError as err:  # not reachable (e.g. Ollama not running): treat as busy
+                raise ProviderHTTPError(503, f"cannot reach {self.name}: {err}") from err
+            if r.status_code >= 400:
+                raise ProviderHTTPError(r.status_code, r.text[:300])
+            content = r.json()["choices"][0]["message"].get("content")
+            return str(content or "")
+
+        return call_with_retries(call, self.retry_delays, self._sleep)
+
+
+class FallbackLLM:
+    """Try several clients in order; move to the next one when a provider is busy or out of quota.
+
+    ``last_provider`` names the client that answered the last call, for the trace.
+    """
+
+    def __init__(self, clients: Sequence[LLMClient]) -> None:
+        if not clients:
+            raise ValueError("FallbackLLM needs at least one client")
+        self.clients = list(clients)
+        self.name = " → ".join(c.name for c in self.clients)
+        self.last_provider = ""
+
+    def generate(self, task: str, system: str, prompt: str, *, json_mode: bool) -> str:
+        error: LLMUnavailableError | None = None
+        for client in self.clients:
+            try:
+                out = client.generate(task, system, prompt, json_mode=json_mode)
+            except LLMUnavailableError as err:
+                error = err
+                continue
+            self.last_provider = client.name
+            return out
+        assert error is not None
+        raise error
+
+
+#: OpenAI-compatible providers with a free tier or running locally:
+#: (base URL, environment variable with the key, environment variable with the model, default model).
+PROVIDERS: dict[str, tuple[str, str | None, str, str]] = {
+    "groq": ("https://api.groq.com/openai/v1", "GROQ_API_KEY", "CONTEXTCUE_GROQ_MODEL", "openai/gpt-oss-120b"),
+    "openrouter": (
+        "https://openrouter.ai/api/v1",
+        "OPENROUTER_API_KEY",
+        "CONTEXTCUE_OPENROUTER_MODEL",
+        "openai/gpt-oss-20b:free",
+    ),
+    "ollama": ("http://localhost:11434/v1", None, "CONTEXTCUE_OLLAMA_MODEL", "qwen3:8b"),
+}
+DEFAULT_ORDER = ("gemini", "groq", "openrouter", "ollama")
+
+
+def _available(provider: str, env: dict[str, str]) -> bool:
+    if provider == "gemini":
+        return bool(env.get("GEMINI_API_KEY"))
+    if provider not in PROVIDERS:
+        return False
+    _, key_var, model_var, _ = PROVIDERS[provider]
+    if key_var is None:  # local: only when asked for, by model or by name
+        return bool(env.get(model_var))
+    return bool(env.get(key_var))
+
+
+def make_client(provider: str, env: dict[str, str], gemini_model: str | None = None, quick: bool = False) -> LLMClient:
+    """One client by provider name. ``quick`` retries once only, for use before a fallback."""
+    delays = (2.0,) if quick else RETRY_DELAYS
+    if provider == "gemini":
+        return GeminiClient(api_key=env.get("GEMINI_API_KEY"), model=gemini_model, retry_delays=delays)
+    base, key_var, model_var, default = PROVIDERS[provider]
+    model = env.get(model_var) or default
+    key = env.get(key_var) if key_var else None
+    return OpenAICompatibleClient(base, model, key, name=f"{provider}:{model}", retry_delays=delays)
+
+
+def llm_from_env(gemini_model: str | None = None, env: dict[str, str] | None = None) -> LLMClient | None:
+    """The LLM configured in the environment, or ``None``.
+
+    ``CONTEXTCUE_LLM`` lists providers in order, e.g. ``gemini,groq``; without it,
+    every provider with a key is used in the order of :data:`DEFAULT_ORDER`
+    (Ollama only if ``CONTEXTCUE_OLLAMA_MODEL`` is set). With more than one, the
+    next is used when the previous is busy or out of quota.
+    """
+    env = dict(os.environ if env is None else env)
+    wanted = [p.strip() for p in env.get("CONTEXTCUE_LLM", "").split(",") if p.strip()]
+    if wanted:
+        unknown = [p for p in wanted if p != "gemini" and p not in PROVIDERS]
+        if unknown:
+            raise ValueError(f"unknown LLM provider(s) {unknown}; use gemini, {', '.join(PROVIDERS)}")
+        order = [p for p in wanted if p == "ollama" or _available(p, env)]
+    else:
+        order = [p for p in DEFAULT_ORDER if _available(p, env)]
+    if not order:
+        return None
+    quick = len(order) > 1
+    clients = [make_client(p, env, gemini_model, quick=quick and i < len(order) - 1) for i, p in enumerate(order)]
+    return clients[0] if len(clients) == 1 else FallbackLLM(clients)

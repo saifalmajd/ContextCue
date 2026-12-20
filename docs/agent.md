@@ -85,7 +85,20 @@ GEMINI_API_KEY=... contextcue-agent --store memory --language Italian say "Oggi 
 contextcue-agent --store memory demo --json     # the full turn: extraction, appraisal, decision, LLM exchanges
 ```
 
-The model is `gemini-3.5-flash-lite` by default; set `CONTEXTCUE_GEMINI_MODEL` to change it. Any other provider only needs the `LLMClient` protocol, a single `generate(task, system, prompt, json_mode)` method.
+### Which LLM
+
+The default is Gemini (`gemini-3.5-flash-lite`, free tier); set `CONTEXTCUE_GEMINI_MODEL` to change the model. One turn makes three calls (reading, choice, reply), plus one when an answer has to be redone.
+
+Busy or rate-limited answers (HTTP 429, 500, 503, 504) are retried after 2, 5 and 10 seconds. If more than one provider is configured, the next one takes over instead, so a Gemini outage during a demo does not stop the robot. `OpenAICompatibleClient` covers every provider with an OpenAI-style API:
+
+| Provider | Key | Model variable (default) |
+|---|---|---|
+| Gemini | `GEMINI_API_KEY` | `CONTEXTCUE_GEMINI_MODEL` (`gemini-3.5-flash-lite`) |
+| Groq (free tier, no card) | `GROQ_API_KEY` | `CONTEXTCUE_GROQ_MODEL` (`openai/gpt-oss-120b`) |
+| OpenRouter (free models) | `OPENROUTER_API_KEY` | `CONTEXTCUE_OPENROUTER_MODEL` (`openai/gpt-oss-20b:free`) |
+| Ollama (local, no limits) | none | `CONTEXTCUE_OLLAMA_MODEL` (`qwen3:8b`; Qwen3 runs without its reasoning phase, which makes it faster) |
+
+Without `CONTEXTCUE_LLM`, every provider with a key is used in the order of the table (Ollama only when its model variable is set). `CONTEXTCUE_LLM=groq,gemini` sets the order explicitly. The trace records which provider answered each call. Any other provider only needs the `LLMClient` protocol, a single `generate(task, system, prompt, json_mode)` method.
 
 From Python:
 
@@ -115,5 +128,5 @@ These are things to agree on, between us and with Maria Grazia, plus one that is
 - **Standards in the ontology.** They are configuration for now. A `Standard` class, with an `UPHOLDS` or `VIOLATES` edge from events, would put them in the graph and in the trace.
 - **Seed content for the appraisal (done).** Every Plutchik emotion the OCC rules can produce now motivates at least one strategy (a test checks it). For example, remorse motivates `apologize_and_repair` and disapproval motivates the gentle reminders. The seed also has an event for the robot's own mistakes, `robot_failed_commitment`, which elicits remorse. A real Gemini run showed the gap: the user blamed the robot for a missed reminder, and the graph had neither a matching event nor an apology strategy.
 - **Goals from the store.** `GraphStore` has no call that lists a robot's goals with their priority, so `AgentConfig.from_seed()` reads them from the seed. A `get_goals(robot_id)` method would let the agent read them from Neo4j.
-- **Which LLM.** Gemini as in the paper, or another one. Only the client changes.
+- **Which LLM.** Gemini as in the paper, with Groq or a local Ollama as fallback. Only the client changes.
 - **Determinism.** The engine is deterministic and the appraisal rules are too, but the LLM steps are not. Every exchange is kept in `AgentTurn.exchanges`, and each step falls back to the engine when the answer is not valid.

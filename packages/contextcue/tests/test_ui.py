@@ -101,6 +101,12 @@ def test_profile_changes_the_session_only() -> None:
     )
     assert s.config.goal_priorities["goal_well_being"] == "low"
     assert [x.id for x in s.config.standards] == ["be_kind"]
+    assert s.config.standards[0].applies_to == "any"
+    other2 = new_session(services)
+    apply_profile(
+        services, other2, ["high", "high", "medium"], [["robot_respects_user", "y"]], "English", 3, False, "", []
+    )
+    assert other2.config.standards[0].applies_to == "robot"  # kept when the description is edited
     assert s.config.language == "Italian" and s.config.shortlist_size == 5
     assert s.use_llm is False  # no LLM available
     assert s.states == ["low_battery"]

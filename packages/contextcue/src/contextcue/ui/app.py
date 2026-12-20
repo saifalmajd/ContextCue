@@ -26,7 +26,7 @@ from typing import Any
 
 import gradio as gr
 
-from contextcue.agent import GeminiClient, LLMClient, LLMUnavailableError
+from contextcue.agent import LLMClient, LLMUnavailableError, llm_from_env
 from contextcue.agent.demo import SCENARIOS
 from contextcue.agent.llm import DEFAULT_GEMINI_MODEL
 from contextcue.engine import Engine
@@ -443,6 +443,12 @@ def build_app(services: Services) -> gr.Blocks:
                                 gr.Textbox(services.default_model or DEFAULT_GEMINI_MODEL, label=t(en, "model")),
                                 "model",
                             )
+                if services.llm_available:
+                    chain = services.llm(services.default_model)
+                    lab.add(
+                        gr.Markdown(f"{t(en, 'llm_active')}: `{chain.name if chain else '-'}`"),
+                        text=lambda lg, c=(chain.name if chain else "-"): f"{t(lg, 'llm_active')}: `{c}`",
+                    )
                 p_apply = lab.add(gr.Button(t(en, "apply"), variant="primary"), value="apply")
                 p_msg = gr.Markdown()
                 with lab.add(gr.Accordion(t(en, "interests"), open=False), "interests"):
@@ -758,10 +764,12 @@ def make_services(store: str | None = None, model: str | None = None, offline_de
         def factory(m: str | None) -> LLMClient:
             return demo_llm
 
-    elif os.environ.get("GEMINI_API_KEY"):
+    elif llm_from_env() is not None:
 
         def factory(m: str | None) -> LLMClient:
-            return GeminiClient(model=m)
+            llm = llm_from_env(gemini_model=m)
+            assert llm is not None
+            return llm
 
     default = model or os.environ.get("CONTEXTCUE_GEMINI_MODEL") or DEFAULT_GEMINI_MODEL
     return Services(engine=engine, llm_factory=factory, default_model=default)

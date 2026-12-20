@@ -21,7 +21,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "tab_profile": "Robot profile",
         "tab_experiences": "Experiences",
         # conversation
-        "chat_no_llm": "No LLM is configured, so the conversation is off. Set `GEMINI_API_KEY` and restart, or "
+        "chat_no_llm": "No LLM is configured, so the conversation is off. Set `GEMINI_API_KEY` (or `GROQ_API_KEY`) "
+        "and restart, or "
         "use the **Manual situation** tab, which works without an LLM.",
         "chatbot": "Dialogue with the robot",
         "user_text": "The user says",
@@ -82,6 +83,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "shortlist": "Candidates for the LLM (ties are added)",
         "llm_choice": "Use the LLM",
         "model": "Gemini model",
+        "llm_active": "LLMs in use, in order (the next one takes over if one is busy)",
         "apply": "Apply",
         "interests": "The robot's interests and the strategy each one suggests",
         "col_interest": "Interest",
@@ -150,7 +152,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "tab_manual": "Situazione manuale",
         "tab_profile": "Profilo del robot",
         "tab_experiences": "Esperienze",
-        "chat_no_llm": "Nessun LLM configurato, quindi la conversazione è spenta. Imposta `GEMINI_API_KEY` e "
+        "chat_no_llm": "Nessun LLM configurato, quindi la conversazione è spenta. Imposta `GEMINI_API_KEY` (o "
+        "`GROQ_API_KEY`) e "
         "riavvia, oppure usa la scheda **Situazione manuale**, che funziona senza LLM.",
         "chatbot": "Dialogo con il robot",
         "user_text": "L'utente dice",
@@ -209,6 +212,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "shortlist": "Candidati per l'LLM (più i pari merito)",
         "llm_choice": "Usa l'LLM",
         "model": "Modello Gemini",
+        "llm_active": "LLM in uso, in ordine (se uno è sovraccarico subentra il successivo)",
         "apply": "Applica",
         "interests": "Interessi del robot e strategia che ciascuno suggerisce",
         "col_interest": "Interesse",

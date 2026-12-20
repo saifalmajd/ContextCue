@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### LLM providers
+- `OpenAICompatibleClient` (Groq, OpenRouter, a local Ollama) and `FallbackLLM`, which moves to the next provider when one is busy or out of quota. `llm_from_env` builds the chain from the keys present or from `CONTEXTCUE_LLM`. The trace records which provider answered each call.
+
 ### Seed content for the OCC appraisal
 - New event `robot_failed_commitment` (actor: robot), which elicits remorse, and new strategy `apologize_and_repair`, which manages the user's anger or annoyance.
 - `MOTIVATES` edges so that every emotion the OCC appraisal can produce reaches at least one strategy: remorse, disapproval, fear, terror, sadness, grief, trust, admiration, love, serenity, optimism, anger and annoyance. The seed now has 94 nodes and 228 relationships.
