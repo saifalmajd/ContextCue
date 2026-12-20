@@ -23,7 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from contextcue.agent.appraisal import AppraisalFrame, AppraisalResult
 from contextcue.agent.config import AgentConfig
-from contextcue.agent.llm import CallLog, LLMClient, LLMOutputError, ask_json
+from contextcue.agent.llm import CallLog, LLMClient, LLMOutputError, LLMUnavailableError, ask_json
 from contextcue.models import Candidate, Decision
 
 
@@ -239,7 +239,7 @@ def select(
             log,
             check,
         )
-    except LLMOutputError:
+    except (LLMOutputError, LLMUnavailableError):  # bad answers or every provider down: the engine decides
         return fallback
     return Selection(
         strategy=choice.strategy,
@@ -339,5 +339,5 @@ def narrate(
             Narration,
             log,
         )
-    except LLMOutputError:
+    except (LLMOutputError, LLMUnavailableError):  # bad answers or every provider down: the engine decides
         return fallback
