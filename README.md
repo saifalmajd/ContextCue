@@ -260,7 +260,7 @@ The reasoning behind each of these choices is in [docs/design.md](docs/design.md
 
 ## Evaluation
 
-The numbers below were measured with [`scripts/measure.py`](scripts/measure.py) on the seeded graph: 92 nodes and 202 relationships, Neo4j 5.26 in Docker, an Apple M1 Max, Python 3.11. Full tables are in [docs/evaluation.md](docs/evaluation.md).
+The numbers below were measured with [`scripts/measure.py`](scripts/measure.py) on the seeded graph as it was then: 92 nodes and 202 relationships (94 and 228 since the OCC content of the agent layer was added), Neo4j 5.26 in Docker, an Apple M1 Max, Python 3.11. Full tables are in [docs/evaluation.md](docs/evaluation.md).
 
 | Measure | Result |
 |---|---|
@@ -276,7 +276,7 @@ The paper reports graph queries below 20 ms. Each ContextCue query is well under
 
 ## Limitations
 
-- **Synthetic, hand-built knowledge.** The seed (21 strategies, 9 events, 6 states, 13 experiences) is illustrative. Its links, such as which emotion an event elicits or which strategy manages which emotion, are our modelling choices, not validated clinical or HRI knowledge.
+- **Synthetic, hand-built knowledge.** The seed (22 strategies, 10 events, 6 states, 13 experiences) is illustrative. Its links, such as which emotion an event elicits or which strategy manages which emotion, are our modelling choices, not validated clinical or HRI knowledge.
 - **No user study.** Like the paper, the evaluation checks correctness and constraint adherence, not appropriateness, empathy or trust. Nothing here has been tried with older adults, and real deployment would need ethics review and consent.
 - **The OCC appraisal is a lookup table.** `ELICITS` maps each event type to one robot emotion. ContextCue does not compute desirability, praiseworthiness or likelihood, and it uses Plutchik's labels rather than OCC's 22 emotion types.
 - **The ordering is one defensible choice.** It is deterministic and documented, not learned or validated, and ties fall back to the strategy id.

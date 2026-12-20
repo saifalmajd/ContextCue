@@ -23,6 +23,7 @@ _IT: dict[str, dict[str, str]] = {
         "user_missed_medication": "L'utente ha saltato un farmaco",
         "user_inactive_for_long": "L'utente è inattivo da tanto",
         "family_visit_cancelled": "Una visita dei familiari è saltata",
+        "robot_failed_commitment": "Il robot non ha mantenuto un impegno",
     },
     "strategy": {
         "offer_help": "Offrire aiuto diretto",
@@ -32,6 +33,7 @@ _IT: dict[str, dict[str, str]] = {
         "encourage_small_step": "Incoraggiare un piccolo passo",
         "praise_effort": "Lodare l'impegno",
         "acknowledge_choice": "Accettare la scelta",
+        "apologize_and_repair": "Scusarsi e rimediare",
         "offer_alternative_activity": "Proporre una scelta aperta",
         "suggest_gardening": "Proporre il giardinaggio",
         "suggest_music": "Proporre la musica",

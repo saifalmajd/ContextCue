@@ -56,4 +56,4 @@ def test_seed_command(neo4j_store: object, capsys: pytest.CaptureFixture[str]) -
     assert main(["seed"]) == 1  # refuses over existing data
     assert "--reset" in capsys.readouterr().err
     assert main(["seed", "--reset"]) == 0
-    assert "Seeded 92 nodes" in capsys.readouterr().out
+    assert "Seeded 94 nodes" in capsys.readouterr().out

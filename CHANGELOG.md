@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Seed content for the OCC appraisal
+- New event `robot_failed_commitment` (actor: robot), which elicits remorse, and new strategy `apologize_and_repair`, which manages the user's anger or annoyance.
+- `MOTIVATES` edges so that every emotion the OCC appraisal can produce reaches at least one strategy: remorse, disapproval, fear, terror, sadness, grief, trust, admiration, love, serenity, optimism, anger and annoyance. The seed now has 94 nodes and 228 relationships.
+
 ### Interface
 - `contextcue.ui` (`[ui]` extra, `contextcue-ui`): a Gradio page with four tabs: conversation through the whole agent, a manual situation with every OCC variable and a comparison with the graph emotion, the robot profile (goal priorities, standards, states, reply language, LLM), and feedback saved as experiences. Labels in English or Italian, switchable on the page.
 - The behaviour lives in `ui/session.py`, which does not import Gradio and is tested directly. See [docs/ui.md](docs/ui.md).

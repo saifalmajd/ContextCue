@@ -110,10 +110,10 @@ Agent(Engine(MemoryStore.from_seed())).decide(
 
 ## Open points
 
-These are things to agree on, between us and with Maria Grazia:
+These are things to agree on, between us and with Maria Grazia, plus one that is done:
 
 - **Standards in the ontology.** They are configuration for now. A `Standard` class, with an `UPHOLDS` or `VIOLATES` edge from events, would put them in the graph and in the trace.
-- **`MOTIVATES` edges for more emotions.** In the seed, only apprehension, pensiveness, acceptance, joy and interest motivate strategies. The appraisal can now give fear, sadness, trust, love and others, and for those the emotion pathway only goes through the user's emotion. Adding these edges is part of the seed content.
+- **Seed content for the appraisal (done).** Every Plutchik emotion the OCC rules can produce now motivates at least one strategy (a test checks it). For example, remorse motivates `apologize_and_repair` and disapproval motivates the gentle reminders. The seed also has an event for the robot's own mistakes, `robot_failed_commitment`, which elicits remorse. A real Gemini run showed the gap: the user blamed the robot for a missed reminder, and the graph had neither a matching event nor an apology strategy.
 - **Goals from the store.** `GraphStore` has no call that lists a robot's goals with their priority, so `AgentConfig.from_seed()` reads them from the seed. A `get_goals(robot_id)` method would let the agent read them from Neo4j.
 - **Which LLM.** Gemini as in the paper, or another one. Only the client changes.
 - **Determinism.** The engine is deterministic and the appraisal rules are too, but the LLM steps are not. Every exchange is kept in `AgentTurn.exchanges`, and each step falls back to the engine when the answer is not valid.
