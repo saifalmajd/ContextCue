@@ -34,7 +34,14 @@ from contextcue.agent.appraisal import (
     appraise,
 )
 from contextcue.agent.config import AgentConfig
-from contextcue.agent.llm import GeminiClient, LLMClient, LLMOutputError, ScriptedLLM, llm_from_env
+from contextcue.agent.llm import (
+    GeminiClient,
+    LLMClient,
+    LLMOutputError,
+    LLMUnavailableError,
+    ScriptedLLM,
+    llm_from_env,
+)
 from contextcue.agent.pipeline import Agent, AgentTurn
 from contextcue.agent.steps import Extraction, Narration, Selection
 
@@ -51,6 +58,7 @@ __all__ = [
     "GoalEffect",
     "LLMClient",
     "LLMOutputError",
+    "LLMUnavailableError",
     "Narration",
     "OCCEmotion",
     "ScriptedLLM",

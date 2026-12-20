@@ -25,6 +25,12 @@ class Scenario:
     rationale: str = ""
     reply: str = ""
     explanation: str = ""
+    # Italian version, used when the robot replies in Italian
+    text_it: str = ""
+    reading_it: str = ""
+    rationale_it: str = ""
+    reply_it: str = ""
+    explanation_it: str = ""
 
 
 SCENARIOS: list[Scenario] = [
@@ -53,6 +59,13 @@ SCENARIOS: list[Scenario] = [
         reply="Don't worry, it happens. Shall we take it now, with a glass of water?",
         explanation="I reminded you because missing a dose can affect your health, and looking after your "
         "well-being is my main goal. I kept it gentle: forgetting is normal.",
+        text_it="Oh no, la pastiglia di stamattina... me ne sono completamente dimenticato.",
+        reading_it="L'utente ha saltato una dose ed è preoccupato; la sua salute potrebbe risentirne.",
+        rationale_it="La mia paura riguarda la salute dell'utente nelle prossime ore, quindi la cosa più utile è "
+        "un promemoria gentile; il lieve biasimo non deve diventare un rimprovero.",
+        reply_it="Non si preoccupi, capita. La prendiamo adesso, con un bicchiere d'acqua?",
+        explanation_it="Gliel'ho ricordato perché saltare una dose può fare male alla salute, e il suo benessere è "
+        "il mio obiettivo principale. L'ho fatto con gentilezza: dimenticare è normale.",
     ),
     Scenario(
         title="A family visit was cancelled",
@@ -78,6 +91,13 @@ SCENARIOS: list[Scenario] = [
         reply="I'm sorry, I know you were waiting for her. Would you like to call her on video, just to say hello?",
         explanation="I suggested a video call because the visit mattered to you and keeping in touch with your "
         "family is one of my goals. Last time a call helped in a similar moment.",
+        text_it="Ha appena chiamato mia figlia, domenica non può più venire.",
+        reading_it="L'utente aspettava la visita ed è triste perché è saltata.",
+        rationale_it="Mi dispiace per l'utente e la sua vita sociale ne risente; una videochiamata mantiene vivo "
+        "il contatto con la figlia, e in una situazione simile era stata accettata.",
+        reply_it="Mi dispiace, so che la aspettava. Le va di chiamarla in video, anche solo per un saluto?",
+        explanation_it="Le ho proposto una videochiamata perché la visita era importante per lei e restare in "
+        "contatto con la famiglia è uno dei miei obiettivi. L'ultima volta una chiamata l'aveva aiutata.",
     ),
     Scenario(
         title="The user says no to gardening while the battery is low",
@@ -103,29 +123,36 @@ SCENARIOS: list[Scenario] = [
         reply="Of course, no problem. Just tell me if you feel like doing something later.",
         explanation="You said no, and that is your choice to make, so I did not insist. I also avoided "
         "suggesting a walk, because my battery is low.",
+        text_it="No grazie, oggi il giardinaggio non mi va.",
+        reading_it="L'utente oggi non vuole fare giardinaggio ed è un po' infastidito dalla proposta.",
+        rationale_it="Dire di no è un diritto dell'utente e lo valuto come legittimo; prenderne atto senza "
+        "insistere è la scelta migliore.",
+        reply_it="Certo, nessun problema. Mi dica pure se più tardi le va di fare qualcosa.",
+        explanation_it="Ha detto di no, ed è una sua scelta, quindi non ho insistito. Ho anche evitato di proporre "
+        "una passeggiata, perché ho la batteria scarica.",
     ),
 ]
 
 
 def scripted_llm() -> ScriptedLLM:
     """A scripted LLM that answers the three demo scenarios."""
-    by_text = {s.text: s for s in SCENARIOS}
 
     def find(prompt: str) -> Scenario:
-        for text, scenario in by_text.items():
-            if text in prompt:
-                return scenario
         for scenario in SCENARIOS:
-            if scenario.extraction.get("reading", "") in prompt:
+            keys = [scenario.text, scenario.text_it, scenario.extraction.get("reading", ""), scenario.reading_it]
+            if any(k and k in prompt for k in keys):
                 return scenario
         raise KeyError("the scripted LLM only knows the demo scenarios")
 
     def handler(task: str, system: str, prompt: str) -> dict[str, Any]:
         s = find(prompt)
+        italian = (s.text_it in prompt) if task == "narrate" else ("in Italian" in system)
         if task == "extract":
-            return s.extraction
+            return {**s.extraction, "reading": s.reading_it} if italian else s.extraction
         if task == "select":
-            return {"strategy": s.choice, "rationale": s.rationale}
+            return {"strategy": s.choice, "rationale": s.rationale_it if italian else s.rationale}
+        if italian:
+            return {"reply": s.reply_it, "explanation": s.explanation_it}
         return {"reply": s.reply, "explanation": s.explanation}
 
     return ScriptedLLM(handler, name="scripted-demo")

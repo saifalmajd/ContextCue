@@ -283,3 +283,46 @@ def test_extraction_prompt_lists_the_goals_each_event_concerns() -> None:
     assert loneliness.concerns == ["goal_social_engagement", "goal_well_being"]
     prompt = _extract_prompt(cfg, "My daughter has not called for days.", [])
     assert '"concerns"' in prompt and "goal_social_engagement" in prompt
+
+
+class _ProviderError(Exception):
+    def __init__(self, code: int) -> None:
+        super().__init__(f"{code} error")
+        self.code = code
+
+
+def test_provider_errors_are_retried_then_reported() -> None:
+    from contextcue.agent.llm import LLMUnavailableError, call_with_retries
+
+    waits: list[float] = []
+    answers: list[Any] = [_ProviderError(503), _ProviderError(503), "ok"]
+
+    def flaky() -> str:
+        a = answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return str(a)
+
+    assert call_with_retries(flaky, delays=(1, 2, 3), sleep=waits.append) == "ok"
+    assert waits == [1, 2]
+
+    def always(code: int) -> Any:
+        def fn() -> str:
+            raise _ProviderError(code)
+
+        return fn
+
+    with pytest.raises(LLMUnavailableError) as info:
+        call_with_retries(always(429), delays=(0, 0), sleep=lambda s: None)
+    assert info.value.kind == "quota"
+    with pytest.raises(LLMUnavailableError) as info:
+        call_with_retries(always(503), delays=(0,), sleep=lambda s: None)
+    assert info.value.kind == "busy"
+    with pytest.raises(_ProviderError):  # a bad request is not retried
+        call_with_retries(always(400), delays=(0, 0), sleep=lambda s: pytest.fail("no wait"))
+
+
+def test_reply_follows_the_users_language() -> None:
+    from contextcue.agent.steps import _NARRATE_SYSTEM
+
+    assert "language of 'user_said'" in _NARRATE_SYSTEM

@@ -57,7 +57,7 @@ How to choose the event type: when several fit, pick the most specific one, the 
 what the user feels (for example, missing family or friends is loneliness rather than generic sadness).
 How to fill goal_effects: list every goal the event bears on, not only the most obvious one; each event type
 lists the goals it usually concerns, and you may add others the text supports.
-The user may write in any language; ids stay as listed.
+The user may write in any language; ids stay as listed. Write 'reading' in {language}.
 Only use the ids listed below. Leave out what the text does not support; do not invent facts."""
 
 
@@ -100,7 +100,7 @@ def extract(llm: LLMClient, cfg: AgentConfig, text: str, observations: list[str]
     return ask_json(
         llm,
         "extract",
-        _EXTRACT_SYSTEM.format(robot=cfg.robot_name),
+        _EXTRACT_SYSTEM.format(robot=cfg.robot_name, language=cfg.language),
         _extract_prompt(cfg, text, observations),
         Extraction,
         log,
@@ -152,7 +152,7 @@ feasible. Choose the one that best fits the situation, using the robot's OCC app
 stake, the user's fortune and the standards involved) and the user's emotion. Respect the user's right to decline.
 When the situation names a cause (a person, an activity, a need), prefer the candidate that addresses that cause
 over a generic distraction. Otherwise prefer the engine's ranking unless the appraisal gives a clear reason to
-choose differently."""
+choose differently. Write the rationale in {language}."""
 
 
 def _candidate_view(c: Candidate) -> dict[str, object]:
@@ -216,7 +216,15 @@ def select(
         return [] if x.strategy in ids else [f"strategy {x.strategy!r} is not one of the candidates {ids}"]
 
     try:
-        choice = ask_json(llm, "select", _SELECT_SYSTEM.format(robot=cfg.robot_name), prompt, LLMChoice, log, check)
+        choice = ask_json(
+            llm,
+            "select",
+            _SELECT_SYSTEM.format(robot=cfg.robot_name, language=cfg.language),
+            prompt,
+            LLMChoice,
+            log,
+            check,
+        )
     except LLMOutputError:
         return fallback
     return Selection(
@@ -274,9 +282,11 @@ def template_explanation(facts: list[str]) -> str:
 
 
 _NARRATE_SYSTEM = """You are the voice of {robot}, a warm social robot that assists an older adult at home.
-Write in {language}. 'reply' is what you say to the user now: short (one to three sentences), kind, simple words,
-following the chosen strategy, never pushing an activity the user declined. 'explanation' tells the user, in the
-first person and in two or three sentences, why you acted this way. Use only the facts given; do not add new ones."""
+Write 'reply' and 'explanation' in the language of 'user_said', so the user is answered in their own language;
+if 'user_said' is empty, write in {language}.
+'reply' is what you say to the user now: short (one to three sentences), kind, simple words, following the chosen
+strategy, never pushing an activity the user declined. 'explanation' tells the user, in the first person and in two
+or three sentences, why you acted this way. Use only the facts given; do not add new ones."""
 
 
 def narrate(
