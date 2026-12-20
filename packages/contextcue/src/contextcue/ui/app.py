@@ -65,9 +65,106 @@ STATE_IDS = [s["id"] for s in STATES]
 STATE_NAMES = {s["id"]: s["name"] for s in STATES}
 
 CSS = """
-.cc-muted {opacity: .75}
+.cc-muted, .cc-muted * {color: var(--body-text-color-subdued) !important}
+.cc-summary {font-size: 1.06rem; line-height: 1.75}
+.cc-summary strong {color: var(--color-accent)}
+.cc-trace table {font-size: .95rem}
+.cc-trace td, .cc-trace th {padding: 6px 10px !important}
+.tab-container button, button[role="tab"] {font-size: 1.02rem !important; font-weight: 600}
+.cc-goal {background: var(--block-background-fill); padding: 14px 16px !important; height: 100%;
+          display: flex; align-items: center; font-size: 1.05rem}
 footer {display: none !important}
 """
+
+#: Readable system fonts (San Francisco on a Mac, Segoe UI on Windows); no download needed.
+FONT = ("-apple-system", "BlinkMacSystemFont", "Segoe UI", "Inter", "Helvetica Neue", "Arial", "sans-serif")
+FONT_MONO = ("ui-monospace", "SFMono-Regular", "Menlo", "Consolas", "monospace")
+
+
+def make_theme() -> Any:
+    """A high-contrast theme with larger text, for light and dark mode."""
+    theme = gr.themes.Base(
+        primary_hue="indigo",
+        secondary_hue="indigo",
+        neutral_hue="slate",
+        text_size=gr.themes.sizes.text_lg,
+        spacing_size=gr.themes.sizes.spacing_md,
+        radius_size=gr.themes.sizes.radius_md,
+        font=FONT,
+        font_mono=FONT_MONO,
+    )
+    return theme.set(
+        # page and blocks
+        body_background_fill="#f6f7fb",
+        body_background_fill_dark="#0b1220",
+        block_background_fill="#ffffff",
+        block_background_fill_dark="#162032",
+        block_border_color="#d9dee8",
+        block_border_color_dark="#2c3a52",
+        border_color_primary="#d9dee8",
+        border_color_primary_dark="#2c3a52",
+        # text: dark on light, near white on dark
+        body_text_color="#111827",
+        body_text_color_dark="#eef2f8",
+        body_text_color_subdued="#4b5563",
+        body_text_color_subdued_dark="#b7c2d3",
+        # labels as plain bold text instead of coloured badges
+        block_label_background_fill="transparent",
+        block_label_background_fill_dark="transparent",
+        block_label_border_width="0px",
+        block_label_text_color="#111827",
+        block_label_text_color_dark="#eef2f8",
+        block_label_text_size="1rem",
+        block_label_text_weight="600",
+        block_title_background_fill="transparent",
+        block_title_background_fill_dark="transparent",
+        block_title_text_color="#111827",
+        block_title_text_color_dark="#eef2f8",
+        block_title_text_size="1rem",
+        block_title_text_weight="600",
+        block_info_text_color="#4b5563",
+        block_info_text_color_dark="#b7c2d3",
+        # inputs
+        input_background_fill="#ffffff",
+        input_background_fill_dark="#0f192b",
+        input_border_color="#c3cad6",
+        input_border_color_dark="#3a4a66",
+        input_text_size="1rem",
+        # radio and checkbox chips
+        checkbox_label_background_fill="#f1f3f8",
+        checkbox_label_background_fill_dark="#1f2b42",
+        checkbox_label_text_color="#111827",
+        checkbox_label_text_color_dark="#eef2f8",
+        checkbox_label_text_size="1rem",
+        checkbox_label_background_fill_selected="*primary_600",
+        checkbox_label_background_fill_selected_dark="*primary_500",
+        checkbox_label_text_color_selected="#ffffff",
+        checkbox_label_text_color_selected_dark="#ffffff",
+        # buttons
+        button_primary_background_fill="*primary_600",
+        button_primary_background_fill_dark="*primary_500",
+        button_primary_text_color="#ffffff",
+        button_primary_text_color_dark="#ffffff",
+        button_secondary_background_fill="#e8ebf2",
+        button_secondary_background_fill_dark="#24324b",
+        button_secondary_text_color="#111827",
+        button_secondary_text_color_dark="#eef2f8",
+        button_small_text_size="0.95rem",
+        button_medium_text_size="1rem",
+        # text blocks, tables, chat
+        prose_text_size="1rem",
+        chatbot_text_size="1.05rem",
+        table_text_color="#111827",
+        table_text_color_dark="#eef2f8",
+        table_border_color="#d9dee8",
+        table_border_color_dark="#2c3a52",
+        table_even_background_fill="#ffffff",
+        table_even_background_fill_dark="#162032",
+        table_odd_background_fill="#f6f7fb",
+        table_odd_background_fill_dark="#1b2740",
+        color_accent_soft="*primary_50",
+        color_accent_soft_dark="#24324b",
+    )
 
 
 @dataclass
@@ -242,7 +339,11 @@ def build_app(services: Services) -> gr.Blocks:
                             for g in cfg.goals:
                                 with gr.Row(equal_height=True):
                                     lab.add(
-                                        gr.Markdown(f"**{g.name}**"),
+                                        gr.Markdown(
+                                            f"**{choices('goal', [g.id], 'en')[0][0]}**",
+                                            elem_classes=["cc-goal"],
+                                            min_width=120,
+                                        ),
                                         text=lambda lg, g=g: f"**{choices('goal', [g.id], lg)[0][0]}**",
                                     )
                                     goal_inputs.append(radio("value", EFFECTS, NO_EFFECT, "effect", scale=2))
@@ -600,7 +701,7 @@ class _Result:
 def _result_panel(lab: Labels) -> _Result:
     en = "en"
     _md(lab, "result")
-    summary = gr.Markdown(t(en, "result_empty"), container=True, padding=True)
+    summary = gr.Markdown(t(en, "result_empty"), container=True, padding=True, elem_classes=["cc-summary"])
     explanation = lab.add(gr.Textbox(label=t(en, "explanation"), lines=4, interactive=False), "explanation")
     with gr.Column(visible=False) as feedback:
         _md(lab, "feedback_title")
@@ -611,7 +712,7 @@ def _result_panel(lab: Labels) -> _Result:
             load = lab.add(
                 gr.Radio(el(en), value="positive", label=t(en, "emotional_load")), "emotional_load", choices=el
             )
-        save = lab.add(gr.Button(t(en, "save_feedback"), size="sm"), value="save_feedback")
+        save = lab.add(gr.Button(t(en, "save_feedback"), variant="secondary"), value="save_feedback")
         message = gr.Markdown()
     return _Result(summary, explanation, outcome, load, save, message, None, None, feedback)
 
@@ -620,7 +721,7 @@ def _trace_panel(lab: Labels, res: _Result) -> None:
     """Full-width trace under the two columns: its tables need the room."""
     en = "en"
     with lab.add(gr.Accordion(t(en, "trace"), open=False), "trace"):
-        res.trace = gr.Markdown()
+        res.trace = gr.Markdown(elem_classes=["cc-trace"])
     with lab.add(gr.Accordion(t(en, "llm_exchanges"), open=False), "llm_exchanges"):
         res.json = gr.JSON()
 
@@ -678,7 +779,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     app = build_app(make_services(args.store, args.model, args.offline_demo))
-    app.launch(server_name=args.host, server_port=args.port, share=args.share, theme=gr.themes.Soft(), css=CSS)
+    app.launch(server_name=args.host, server_port=args.port, share=args.share, theme=make_theme(), css=CSS)
     return 0
 
 
