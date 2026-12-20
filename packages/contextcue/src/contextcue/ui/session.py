@@ -15,7 +15,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from contextcue.agent import Agent, AgentConfig, AgentTurn, AppraisalFrame, LLMClient, Standard
+from contextcue.agent import Agent, AgentConfig, AgentTurn, AppraisalFrame, ChatTurn, LLMClient, Standard
 from contextcue.engine import Engine
 from contextcue.models import Decision, ExperienceRecorded
 from contextcue.ui.i18n import t
@@ -116,6 +116,30 @@ def chat_turn(
     )
     session.last_turn = turn
     session.last_from_voice = False
+    return turn
+
+
+def call_turn(
+    services: Services,
+    session: Session,
+    text: str,
+    history: Sequence[tuple[str, str]] = (),
+    declined: Sequence[str] = (),
+) -> AgentTurn | ChatTurn:
+    """One turn of a spoken conversation: like :func:`chat_turn`, but small talk gets a short reply.
+
+    A :class:`ChatTurn` decides nothing, so feedback still applies to the last real decision.
+    """
+    turn = agent_for(services, session).converse(
+        text,
+        history=history,
+        robot_states=session.states,
+        declined_activities=list(declined),
+        active_interests=session.interests,
+    )
+    if isinstance(turn, AgentTurn):
+        session.last_turn = turn
+    session.last_from_voice = True
     return turn
 
 

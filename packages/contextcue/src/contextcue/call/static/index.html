@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Talk with Aria</title>
+  <link rel="stylesheet" href="call.css">
+</head>
+<body>
+  <header class="top">
+    <div class="who"><span class="name">Aria</span><span class="status" id="status" aria-live="polite"></span></div>
+    <div class="top-actions">
+      <div class="lang" role="group" aria-label="Language">
+        <button type="button" data-lang="en" class="on">EN</button>
+        <button type="button" data-lang="it">IT</button>
+      </div>
+      <a class="console" id="console-link" href="console/" target="_blank" rel="noopener" hidden>Console</a>
+    </div>
+  </header>
+
+  <main class="stage">
+    <button type="button" class="orb-button" id="orb-button" aria-label="Start conversation">
+      <canvas id="orb" width="520" height="520" aria-hidden="true"></canvas>
+    </button>
+    <p class="hint" id="hint"></p>
+    <section class="captions" aria-live="polite">
+      <p class="you" id="you-line"></p>
+      <p class="robot" id="robot-line"></p>
+    </section>
+  </main>
+
+  <section class="details" id="details" hidden>
+    <div class="details-body" id="details-body"></div>
+    <div class="feedback" id="feedback" hidden>
+      <button type="button" data-outcome="accepted" id="fb-yes"></button>
+      <button type="button" data-outcome="declined" id="fb-no"></button>
+    </div>
+  </section>
+
+  <footer class="bottom">
+    <div class="labels" id="labels"></div>
+    <form class="type" id="type-form" autocomplete="off">
+      <input id="type-input" type="text" maxlength="500" aria-label="Type a message">
+      <button type="submit" id="type-send"></button>
+    </form>
+    <div class="row">
+      <button type="button" class="call" id="call-button"></button>
+      <button type="button" class="ghost" id="why-button" aria-expanded="false"></button>
+      <details class="clips">
+        <summary id="clips-label"></summary>
+        <div class="clip-list" id="clip-list"></div>
+      </details>
+    </div>
+    <p class="privacy" id="privacy"></p>
+  </footer>
+  <script src="call.js"></script>
+</body>
+</html>
