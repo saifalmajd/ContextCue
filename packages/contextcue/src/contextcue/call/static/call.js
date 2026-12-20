@@ -24,6 +24,10 @@ const TEXT = {
     privacy: "The microphone is on only during a call. Nothing you say is recorded or saved; the robot remembers " +
       "the last few exchanges until you end the call.",
     hosted: " What you say is sent as text to the language model's provider.",
+    mute: "Mute", unmute: "Unmute", end: "End call", tabGeneral: "General", tabReply: "Last reply",
+    tabRobot: "Robot", tabAbout: "About", captionsNote: "Show what you and Aria say", privacyTitle: "Privacy",
+    footnote: "Aria can get things wrong. The robot's own rules always have the last word.",
+    said: "Aria said", you: "You said",
   },
   it: {
     start: "Inizia la chiamata", tapToTalk: "Tocchi per parlare", listening: "In ascolto", hearing: "In ascolto",
@@ -47,13 +51,11 @@ const TEXT = {
     privacy: "Il microfono è acceso solo durante la chiamata. Nulla di ciò che dice viene registrato o salvato; " +
       "il robot ricorda gli ultimi scambi finché non termina la chiamata.",
     hosted: " Ciò che dice viene inviato come testo al fornitore del modello linguistico.",
+    mute: "Silenzia", unmute: "Riattiva", end: "Termina", tabGeneral: "Generale", tabReply: "Ultima risposta",
+    tabRobot: "Robot", tabAbout: "Info", captionsNote: "Mostra ciò che dite Lei e Aria", privacyTitle: "Privacy",
+    footnote: "Aria può sbagliare. Le regole del robot hanno sempre l'ultima parola.",
+    said: "Aria ha detto", you: "Lei ha detto",
   },
-};
-
-// One flat colour per state; the orb moves between them.
-const COLORS = {
-  idle: [205, 196, 182], listening: [143, 179, 154], hearing: [94, 154, 115], thinking: [214, 165, 92],
-  speaking: [222, 128, 96],
 };
 
 const $ = (id) => document.getElementById(id);
@@ -61,7 +63,7 @@ const state = {
   lang: "en", phase: "idle", live: false, muted: false, info: null, ws: null, ctx: null, out: null, analyser: null,
   stream: null, node: null, sources: [], playEnd: 0, replyDone: true, dropping: false, gen: 0,
   decode: Promise.resolve(), level: 0, detail: null, vadPausedUntil: 0, pending: null, captions: false,
-  started: 0, states: null, preset: "graph", you: "", robot: "", notice: "",
+  started: 0, states: null, preset: "graph", you: "", robot: "", notice: "", tab: "general", saved: "",
 };
 const t = (key) => TEXT[state.lang][key];
 const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
@@ -76,21 +78,30 @@ function render() {
   for (const b of document.querySelectorAll("#lang-switch button")) b.classList.toggle("on", b.dataset.lang === state.lang);
   $("start-label").textContent = t("start");
   $("start-button").hidden = state.live;
-  $("controls").hidden = !state.live;
-  $("timer").hidden = !state.live;
+  $("mute-button").hidden = !state.live;
+  $("end-button").hidden = !state.live;
+  $("mute-label").textContent = state.muted ? t("unmute") : t("mute");
+  $("end-label").textContent = t("end");
   $("orb-button").setAttribute("aria-label", state.live ? t("listening") : t("start"));
-  $("open-settings").setAttribute("aria-label", t("settings"));
   $("settings-title").textContent = t("settings");
   $("type-input").placeholder = t("typeHere");
+  $("type-send").setAttribute("aria-label", t("send"));
   $("mute-button").setAttribute("aria-pressed", String(state.muted));
   $("captions-toggle").checked = state.captions;
   $("demo-tag").textContent = t("demo");
   $("demo-tag").hidden = !(state.info && state.info.llm_scripted);
+  $("footnote").textContent = t("footnote");
+  renderTabs();
   renderSub();
   renderCaption();
   renderInfo();
   renderReply();
   renderRobot();
+}
+
+function renderTabs() {
+  for (const b of document.querySelectorAll("#tabs button")) b.setAttribute("aria-selected", String(b.dataset.tab === state.tab));
+  for (const p of document.querySelectorAll(".pane")) p.hidden = p.dataset.pane !== state.tab;
 }
 
 function renderSub() {
@@ -133,14 +144,15 @@ function renderInfo() {
   list.replaceChildren();
   if (!info) return;
   const row = (label, value, sim) => {
-    const li = document.createElement("li");
+    const div = document.createElement("div");
+    div.className = "row";
     const a = document.createElement("span");
     a.textContent = label;
     const b = document.createElement("span");
     b.textContent = value;
     if (sim) b.className = "sim";
-    li.append(a, b);
-    list.append(li);
+    div.append(a, b);
+    list.append(div);
   };
   row(t("llm"), info.llm_scripted ? t("scripted") : info.llm || t("none"), info.llm_scripted);
   row(t("recognition"), info.stt_simulated ? `${t("simulated")} (${info.stt})` : info.stt || t("none"), info.stt_simulated);
@@ -155,7 +167,9 @@ function renderInfo() {
     const tag = document.createElement("span");
     tag.className = "lang-tag";
     tag.textContent = s.language;
-    b.append(tag, document.createTextNode(s.text));
+    const text = document.createElement("span");
+    text.textContent = s.text;
+    b.append(tag, text);
     b.addEventListener("click", () => { closeSettings(); playSample(s.key); });
     clips.append(b);
   }
@@ -165,21 +179,52 @@ function renderReply() {
   const box = $("last-reply");
   const d = state.detail;
   box.replaceChildren();
-  $("feedback").hidden = !(d && d.kind === "decision" && d.strategy);
-  const p = (text, cls) => { const el = document.createElement("p"); el.textContent = text; if (cls) el.className = cls;
-    box.append(el); };
-  if (!d) { p(t("noReply"), "muted"); return; }
-  if (state.robot) p(state.robot);
-  if (d.kind === "small_talk") { p(t("chatOnly"), "muted"); return; }
-  if (d.kind === "status") { p(t("status"), "muted"); return; }
-  if (d.description) p(`${t("chose")}: ${d.description}, ${t("by")[d.chosen_by] || d.chosen_by}.`, "muted");
-  if (d.explanation) p(`${t("why")}: ${d.explanation}`, "muted");
-  if (d.excluded && d.excluded.length) {
-    p(`${t("excluded")}:`, "muted");
-    const ul = document.createElement("ul");
-    for (const x of d.excluded) { const li = document.createElement("li"); li.textContent = `${x.description}: ${x.why}`;
-      ul.append(li); }
-    box.append(ul);
+  $("feedback").hidden = !(d && d.kind === "decision" && d.strategy) || Boolean(state.saved);
+  if (!d) {
+    const p = document.createElement("p");
+    p.className = "empty";
+    p.textContent = t("noReply");
+    box.append(p);
+    return;
+  }
+  if (state.robot) {
+    const said = document.createElement("p");
+    said.className = "said";
+    said.textContent = `“${state.robot}”`;
+    box.append(said);
+  }
+  const dl = document.createElement("dl");
+  const item = (label, value) => {
+    const div = document.createElement("div");
+    const dt = document.createElement("dt");
+    dt.textContent = label;
+    const dd = document.createElement("dd");
+    if (typeof value === "string") dd.textContent = value; else dd.append(value);
+    div.append(dt, dd);
+    dl.append(div);
+  };
+  if (state.you) item(t("you"), state.you);
+  if (d.kind === "small_talk") item(t("chose"), t("chatOnly"));
+  else if (d.kind === "status") item(t("chose"), t("status"));
+  else {
+    if (d.description) item(t("chose"), `${cap(d.description)}, ${t("by")[d.chosen_by] || d.chosen_by}.`);
+    if (d.explanation) item(t("why"), d.explanation);
+    if (d.excluded && d.excluded.length) {
+      const ul = document.createElement("ul");
+      for (const x of d.excluded) {
+        const li = document.createElement("li");
+        li.textContent = `${cap(x.description)}: ${x.why}`;
+        ul.append(li);
+      }
+      item(t("excluded"), ul);
+    }
+  }
+  box.append(dl);
+  if (state.saved) {
+    const p = document.createElement("p");
+    p.className = "saved";
+    p.textContent = `${t("saved")}. ${state.saved}`;
+    box.append(p);
   }
 }
 
@@ -282,6 +327,7 @@ function onMessage(ev) {
     case "user": state.you = msg.text; state.robot = ""; renderCaption(); break;
     case "robot":
       state.replyDone = false;
+      state.saved = "";
       state.robot = msg.text;
       state.detail = msg.detail;
       renderCaption();
@@ -295,14 +341,10 @@ function onMessage(ev) {
       state.preset = msg.preset;
       renderRobot();
       break;
-    case "notice": {
-      const note = document.createElement("p");
-      note.className = "note";
-      note.textContent = `${t("saved")}. ${msg.text}`;
-      $("feedback").hidden = true;  // shown again with the next decision
-      $("last-reply").append(note);
+    case "notice":
+      state.saved = msg.text;
+      renderReply();
       break;
-    }
   }
 }
 
@@ -514,13 +556,22 @@ function toPcm16k(input, rate) {
   return out.buffer;
 }
 
-// ------------------------------------------------------------------ the orb: a living blob, flat colours
+// ------------------------------------------------------------------ the orb: one dark circle that breathes and speaks
 
 const orb = $("orb");
 const g = orb.getContext("2d");
-const look = { color: [...COLORS.idle], amp: 0.012, speed: 1, scale: 1, energy: 0 };
+const look = { amp: 0.004, speed: 1, scale: 1, energy: 0, ring: 0, shade: 0 };
 const outBuf = new Uint8Array(256);
 const WAVES = [[2, 0.9, 1.0], [3, 0.6, -1.3], [5, 0.35, 1.7], [7, 0.18, -2.3]];  // [lobes, weight, speed]
+const INK = [51, 51, 54];
+const MUTED = [176, 176, 182];
+
+function fitCanvas() {
+  const ratio = Math.min(window.devicePixelRatio || 1, 2);
+  const css = orb.getBoundingClientRect().width || 320;
+  const px = Math.round(css * ratio);
+  if (orb.width !== px) { orb.width = px; orb.height = px; }
+}
 
 function outputLevel() {
   if (!state.analyser) return 0;
@@ -530,13 +581,13 @@ function outputLevel() {
   return Math.sqrt(s / outBuf.length);
 }
 
-function blob(cx, cy, r, amp, time, offset) {
+function blob(cx, cy, r, amp, time) {
   g.beginPath();
-  const steps = 120;
+  const steps = 144;
   for (let i = 0; i <= steps; i++) {
     const a = (i / steps) * Math.PI * 2;
     let d = 0;
-    for (const [k, w, sp] of WAVES) d += w * Math.sin(k * a + time * sp + offset * k);
+    for (const [k, w, sp] of WAVES) d += w * Math.sin(k * a + time * sp);
     const rr = r * (1 + amp * d);
     const x = cx + rr * Math.cos(a);
     const y = cy + rr * Math.sin(a);
@@ -553,34 +604,38 @@ function draw(now) {
   last = now;
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const phase = state.phase;
-  const out = phase === "speaking" ? outputLevel() : 0;
-  const mic = phase === "hearing" ? state.level : 0;
-  const energy = Math.min(1, out * 4 + mic * 10);
-  look.energy += (energy - look.energy) * 0.18;
-  const target = {
-    idle: [0.014, 0.35, 1.0], listening: [0.022, 0.55, 1.0], hearing: [0.035, 1.0, 1.04],
-    thinking: [0.028, 2.2, 0.97], speaking: [0.03, 1.2, 1.02],
-  }[phase] || [0.014, 0.35, 1];
   const muted = state.live && state.muted;
-  look.amp += ((muted ? 0.006 : target[0] + look.energy * 0.09) - look.amp) * 0.08;
+  const out = phase === "speaking" ? outputLevel() : 0;
+  const mic = phase === "hearing" && !muted ? state.level : 0;
+  const energy = Math.min(1, out * 4.5 + mic * 12);
+  look.energy += (energy - look.energy) * 0.2;
+  // [shape amplitude, speed, size]
+  const target = {
+    idle: [0.0, 0.4, 0.92], listening: [0.004, 0.6, 1.0], hearing: [0.01, 1.2, 1.0],
+    thinking: [0.008, 1.6, 0.97], speaking: [0.008, 1.3, 1.0],
+  }[phase] || [0, 0.4, 0.92];
+  // Thinking: a slow breath. Idle: an even slower one.
+  const breath = phase === "thinking" ? 0.025 * Math.sin(now / 420) : (phase === "idle" ? 0.012 * Math.sin(now / 1400) : 0);
+  look.amp += ((muted ? 0 : target[0] + look.energy * 0.035) - look.amp) * 0.12;
   look.speed += (target[1] - look.speed) * 0.05;
-  look.scale += ((target[2] + look.energy * 0.06) - look.scale) * 0.12;
-  const goal = muted ? COLORS.idle : COLORS[phase] || COLORS.idle;
-  for (let i = 0; i < 3; i++) look.color[i] += (goal[i] - look.color[i]) * 0.06;
+  look.scale += ((target[2] + breath + look.energy * 0.05) - look.scale) * 0.14;
+  look.ring += ((phase === "hearing" && !muted ? 0.35 + look.energy : 0) - look.ring) * 0.1;
+  look.shade += ((muted ? 1 : 0) - look.shade) * 0.1;
   if (!reduce) clock += dt * look.speed;
 
+  fitCanvas();
   const size = orb.width;
   const c = size / 2;
-  const r = size * 0.3 * look.scale;
-  const [R, G, B] = look.color.map(Math.round);
+  const r = size * 0.36 * (reduce ? 1 : look.scale);
+  const [R, G, B] = INK.map((v, i) => Math.round(v + (MUTED[i] - v) * look.shade));
   g.clearRect(0, 0, size, size);
   g.fillStyle = `rgb(${R}, ${G}, ${B})`;
-  g.globalAlpha = 0.1;
-  blob(c, c, r * 1.42, look.amp * 1.6, clock * 0.8, 2.1);
-  g.globalAlpha = 0.18;
-  blob(c, c, r * 1.2, look.amp * 1.3, clock * 0.9, 1.1);
+  if (look.ring > 0.01 && !reduce) {  // you are being heard: a faint halo of the same colour
+    g.globalAlpha = 0.07 * Math.min(1, look.ring);
+    blob(c, c, r * (1.12 + 0.1 * look.ring), look.amp * 0.6, clock * 0.7);
+  }
   g.globalAlpha = 1;
-  blob(c, c, r, look.amp, clock, 0);
+  blob(c, c, r, reduce ? 0 : look.amp, clock);
 
   if (state.live) {
     const s = Math.floor((now - state.started) / 1000);
@@ -589,11 +644,13 @@ function draw(now) {
   requestAnimationFrame(draw);
 }
 
-// ------------------------------------------------------------------ settings sheet
+// ------------------------------------------------------------------ settings drawer
 
 let lastFocus = null;
-function openSettings() {
+function openSettings(tab) {
   lastFocus = document.activeElement;
+  if (typeof tab === "string") state.tab = tab;
+  renderTabs();
   $("settings").hidden = false;
   $("scrim").hidden = false;
   $("close-settings").focus();
@@ -616,6 +673,9 @@ $("orb-button").addEventListener("click", () => {
 $("open-settings").addEventListener("click", openSettings);
 $("close-settings").addEventListener("click", closeSettings);
 $("scrim").addEventListener("click", closeSettings);
+for (const b of document.querySelectorAll("#tabs button")) {
+  b.addEventListener("click", () => { state.tab = b.dataset.tab; renderTabs(); });
+}
 $("captions-toggle").addEventListener("change", (e) => { state.captions = e.target.checked; renderCaption(); });
 $("type-form").addEventListener("submit", (e) => {
   e.preventDefault();

@@ -61,11 +61,11 @@ contextcue-call --download-voice                  # the natural local voice, onc
 contextcue-call --store memory --offline-demo     # open http://127.0.0.1:7870/ and press Start call
 ```
 
-Speak, and the robot answers out loud, sentence by sentence; talk over it and it stops to listen. Small talk gets a short, warm reply and decides nothing; a real situation goes through the engine. The screen shows only the voice, a timer, mute and hang up; everything else is under **Settings**: captions, typing, test clips (no microphone needed), the last reply with what was decided and ruled out, feedback, the robot's state and interests for this call, and which providers are in use. The Gradio console, with every trace, is at `/console`.
+Speak, and the robot answers out loud, sentence by sentence; talk over it and it stops to listen. Small talk gets a short, warm reply and decides nothing; a real situation goes through the engine. The screen shows only the voice (a dark circle that moves as you and the robot speak), a timer, *Mute* and *End call*; everything else is under **Settings**: captions, typing, test clips (no microphone needed), the last reply with what was decided and ruled out, feedback, the robot's state and interests for this call, and which providers are in use. The Gradio console, with every trace, is at `/console`.
 
 `--offline-demo` uses a scripted LLM, labelled on the page: it knows the three demo situations and a few small-talk lines. For an open conversation, set `GEMINI_API_KEY` in your shell and leave the flag out. Whisper downloads its model (about 140 MB) on first use; after the two downloads, nothing goes online. The walkthrough is in [docs/demo.md](docs/demo.md), and how the call works in [docs/voice.md](docs/voice.md).
 
-<p align="center"><img src="docs/assets/call.png" alt="The call page while the robot speaks: the moving voice, a timer, mute and hang-up buttons, and captions" width="900"></p>
+<p align="center"><img src="docs/assets/call.png" alt="The call page while the robot speaks: the moving circle, a timer, Mute and End call, and captions" width="900"></p>
 
 ```mermaid
 flowchart LR

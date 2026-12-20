@@ -15,9 +15,9 @@ flowchart LR
 
 ## The call page: a hands-free conversation
 
-`contextcue-call` serves a page for talking with the robot the way you talk to a person: start the conversation once, speak, and the robot answers out loud; talk over it and it stops to listen. The screen shows only the voice (a shape that moves and changes colour as the robot listens, thinks and speaks), the call timer, and mute and hang-up buttons. Everything else is under **Settings**: language, captions, typing, test clips, the last reply with what was decided and ruled out, *That helped* / *Not now*, the robot's state and interest preset for this call only (the graph is not changed), and which recogniser, voice and LLM are in use. An *Offline demo* tag marks scripted replies. The Gradio interface is mounted at `/console` as the operator's view, sharing the engine.
+`contextcue-call` serves a page for talking with the robot the way you talk to a person: start the conversation once, speak, and the robot answers out loud; talk over it and it stops to listen. The screen shows only Aria's name, the call timer, one dark circle that breathes while it thinks and moves with the voice as you or the robot speak (it greys out while muted), and *Mute* and *End call*. Everything else is under **Settings**, in four tabs (General, Last reply, Robot, About): language, captions, typing, test clips, the last reply with what was decided and ruled out, *That helped* / *Not now*, the robot's state and interest preset for this call only (the graph is not changed), and which recogniser, voice and LLM are in use. An *Offline demo* tag marks scripted replies. The Gradio interface is mounted at `/console` as the operator's view, sharing the engine.
 
-<p align="center"><img src="assets/call.png" alt="The call page while the robot speaks: the moving voice, a timer, mute and hang-up buttons, and captions" width="760"></p>
+<p align="center"><img src="assets/call.png" alt="The call page while the robot speaks: the moving circle, a timer, Mute and End call, and captions" width="760"></p>
 
 ```mermaid
 sequenceDiagram
