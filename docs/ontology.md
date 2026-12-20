@@ -87,7 +87,7 @@ The same Emotion nodes serve two roles. The user's detected emotion is an input,
 
 ## The synthetic seed
 
-The seed has 92 nodes and 202 relationships, all invented: no real person and no real data. Aria is an `assistive_companion` with a `warm` personality. It has every capability except `gesture`, so the comforting-gesture strategy is infeasible, which shows up as a why-not explanation.
+The seed has 94 nodes and 228 relationships, all invented: no real person and no real data. Aria is an `assistive_companion` with a `warm` personality. It has every capability except `gesture`, so the comforting-gesture strategy is infeasible, which shows up as a why-not explanation.
 
 - **Goals**: well_being (high), autonomy (high), social_engagement (medium).
 - **Interests**: gardening, music, reading, family, walking (all inherited from the user), memory games (the robot's own), and choir (inherited, **inactive**).

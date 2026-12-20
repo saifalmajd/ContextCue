@@ -133,6 +133,14 @@ EVENTS: list[dict[str, Any]] = [
         "actor": "environment",
         "default_context": "family",
     },
+    # The robot itself is to blame (OCC: an action of the robot against its own
+    # standards), for example a reminder it promised and did not give.
+    {
+        "id": "robot_failed_commitment",
+        "name": "The robot failed a commitment",
+        "actor": "robot",
+        "default_context": "other",
+    },
 ]
 
 _BASIC = ["joy", "trust", "fear", "surprise", "sadness", "disgust", "anger", "anticipation"]
@@ -256,6 +264,14 @@ STRATEGIES = [
         "emotion",
         ["speech"],
         "Acknowledge the user's decision without pressure, and leave the door open.",
+    ),
+    _strategy(
+        "apologize_and_repair",
+        "Apologize and make up for it",
+        "acknowledgement",
+        "problem",
+        ["speech"],
+        "Admit the robot's mistake in a few words, apologize, and fix it right away.",
     ),
     _strategy(
         "offer_alternative_activity",
@@ -521,6 +537,7 @@ _ELICITS: list[tuple[str, str]] = [
     ("user_missed_medication", "apprehension"),
     ("user_inactive_for_long", "apprehension"),
     ("family_visit_cancelled", "pensiveness"),
+    ("robot_failed_commitment", "remorse"),
 ]
 
 _CONCERNS: list[tuple[str, str]] = [
@@ -537,6 +554,8 @@ _CONCERNS: list[tuple[str, str]] = [
     ("user_missed_medication", "goal_well_being"),
     ("user_inactive_for_long", "goal_well_being"),
     ("family_visit_cancelled", "goal_social_engagement"),
+    ("robot_failed_commitment", "goal_well_being"),
+    ("robot_failed_commitment", "goal_autonomy"),
 ]
 
 # The robot's emotion motivates strategies.
@@ -552,6 +571,27 @@ _MOTIVATES: list[tuple[str, str]] = [
     ("joy", "encourage_small_step"),
     ("interest", "encourage_small_step"),
     ("interest", "offer_alternative_activity"),
+    # Emotions the OCC appraisal of the agent layer can produce (docs/agent.md).
+    ("remorse", "apologize_and_repair"),
+    ("disapproval", "remind_medication"),
+    ("disapproval", "remind_hydration"),
+    ("terror", "offer_help"),
+    ("terror", "check_in"),
+    ("grief", "keep_company"),
+    ("trust", "guide_step_by_step"),
+    ("trust", "encourage_small_step"),
+    ("admiration", "praise_effort"),
+    ("love", "praise_effort"),
+    ("love", "keep_company"),
+    ("serenity", "praise_effort"),
+    ("optimism", "encourage_small_step"),
+    ("optimism", "offer_alternative_activity"),
+    ("annoyance", "check_in"),
+    ("anger", "check_in"),
+    ("fear", "check_in"),
+    ("fear", "offer_help"),
+    ("sadness", "keep_company"),
+    ("sadness", "reassure"),
 ]
 
 # Strategies that address the user's emotion.
@@ -571,6 +611,8 @@ _MANAGES: list[tuple[str, str]] = [
     ("check_in", "apprehension"),
     ("acknowledge_choice", "anger"),
     ("acknowledge_choice", "annoyance"),
+    ("apologize_and_repair", "anger"),
+    ("apologize_and_repair", "annoyance"),
     ("suggest_memory_game", "boredom"),
     ("suggest_walk", "boredom"),
     ("suggest_music", "boredom"),
@@ -613,6 +655,7 @@ _SERVES: list[tuple[str, str]] = [
     ("check_in", "goal_well_being"),
     ("suggest_rest", "goal_well_being"),
     ("offer_comforting_gesture", "goal_well_being"),
+    ("apologize_and_repair", "goal_well_being"),
 ]
 
 # (state, strategy, level): how a robot state reduces the resources a strategy needs.

@@ -326,3 +326,41 @@ def test_reply_follows_the_users_language() -> None:
     from contextcue.agent.steps import _NARRATE_SYSTEM
 
     assert "language of 'user_said'" in _NARRATE_SYSTEM
+
+
+def test_robot_mistake_leads_to_an_apology(engine: Engine) -> None:
+    # The OCC appraisal of a robot's broken commitment gives remorse, which motivates the apology.
+    turn = Agent(engine).decide(
+        {"type": "robot_failed_commitment"},
+        {
+            "goal_effects": [{"goal": "goal_well_being", "effect": "hinders", "degree": "strong"}],
+            "agent": "robot",
+            "standards": [{"standard": "robot_keeps_commitments", "verdict": "violates", "degree": "strong"}],
+        },
+        user_emotion="anger",
+    )
+    assert turn.appraisal is not None and turn.appraisal.dominant is not None
+    assert turn.appraisal.dominant.type == "remorse" and turn.context.robot_emotion == "remorse"
+    # The engine ties the apology with acknowledging the user's anger; both reach the LLM's shortlist.
+    assert turn.selection is not None and "apologize_and_repair" in turn.selection.shortlist
+    apology = next(
+        c for c in [*turn.decision.alternatives, turn.decision.chosen] if c and c.id == "apologize_and_repair"
+    )
+    assert apology.pathways == ["emotion"] and apology.rank is not None and apology.rank <= 2
+
+
+def test_graph_elicits_remorse_for_a_robot_mistake(engine: Engine) -> None:
+    d = engine.decide({"robot_id": "aria", "event": {"type": "robot_failed_commitment"}})
+    assert d.robot_emotion is not None and d.robot_emotion.id == "remorse"
+    assert d.chosen is not None and d.chosen.id == "apologize_and_repair"
+
+
+def test_every_occ_emotion_motivates_something_or_is_managed(engine: Engine) -> None:
+    # The Plutchik emotions the appraisal can produce should all reach at least one strategy.
+    produced = {e for triple in OCC_TO_PLUTCHIK.values() for e in triple}
+    reached = set()
+    for emo in produced:
+        d = engine.decide({"robot_id": "aria", "event": {"type": "user_requests_help"}, "robot_emotion": emo})
+        if any(h.via == "robot_emotion" for h in d.trace.pathways["emotion"]):
+            reached.add(emo)
+    assert produced <= reached, produced - reached
