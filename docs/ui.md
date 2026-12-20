@@ -8,6 +8,7 @@ pip install -e "packages/contextcue[ui,dev]"
 contextcue-ui --store memory                      # no LLM: the Manual situation tab works, the Conversation tab is off
 GEMINI_API_KEY=... contextcue-ui --store memory   # everything
 contextcue-ui --store memory --offline-demo       # scripted LLM that knows the three demo sentences, no key needed
+contextcue-ui --store memory --llm claude --model sonnet   # Claude through your Claude Code login
 contextcue-ui --store neo4j                       # on the Neo4j graph (CONTEXTCUE_NEO4J_* variables)
 ```
 
@@ -21,7 +22,7 @@ Every tab with a result has the inputs on the left and the result on the right: 
 |---|---|
 | Conversation | The user's words go through the whole agent: the LLM reads the situation, the OCC rules give the robot's emotion, the engine filters, and the LLM chooses and replies. The trace shows each step, and the raw LLM exchanges are in a separate panel. Optional fields: what the robot observes and the activities the user declined. |
 | Manual situation | You set the event, the user's emotion and every OCC variable by hand. No LLM is needed, but it can be switched on for the choice and the reply. The result is shown next to the decision with the graph's fixed emotion (`ELICITS`), so you can see what the appraisal changes. |
-| Robot profile | Goal priorities, the robot's standards (editable table), active states, reply language, shortlist size, LLM on or off, and the Gemini model. Changes apply to your session only. The states can also be saved in the graph with `set_robot_state`. The robot's capabilities and interests are shown read-only. |
+| Robot profile | Goal priorities, the robot's standards (editable table), active states, reply language, shortlist size, LLM on or off, and the model (a Gemini model name, or a choice such as `demo` or `claude:sonnet`). Changes apply to your session only. The states can also be saved in the graph with `set_robot_state`. The robot's capabilities and interests are shown read-only. |
 | Experiences | Under each result you can save the turn as an Experience (accepted, declined or ignored, with its emotional load). This tab lists the experiences recorded in the session. The next decisions use them through the experience pathway. |
 
 ## How it is built

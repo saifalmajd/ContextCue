@@ -39,11 +39,11 @@ contextcue-call --store memory --offline-demo    # http://127.0.0.1:7870/
 ```
 
 1. Press **Start call** and allow the microphone (headphones help: the robot then never hears itself). For the audience, turn on **Settings → Show captions**.
-2. Say "Hello, how are you?" The robot answers small talk and suggests nothing; *Settings → Last reply* says there was nothing to decide.
-3. Say one of the demo sentences, for example "Oh no, the pill this morning, I completely forgot about it." or in Italian "Ha appena chiamato mia figlia, domenica non può più venire." The robot answers in the language you spoke; *Settings → Last reply* shows what it decided and what it ruled out.
+2. Say "Hello, how are you?" The robot answers small talk and suggests nothing; *Settings → Reply* says there was nothing to decide.
+3. Say one of the demo sentences, for example "Oh no, the pill this morning, I completely forgot about it." or in Italian "Ha appena chiamato mia figlia, domenica non può più venire." The robot answers in the language you spoke; *Settings → Reply* shows what it decided and what it ruled out.
 4. While it is talking, start speaking: it stops and listens.
-5. In **Settings**, set the robot's state to *Low battery* or the interests to *Nature lover* and say a sentence again: the answer changes, and *Last reply* shows why. This applies to this call only.
-6. Press **That helped** in *Settings → Last reply* to save the turn as an experience (without what was said), then **End call**: the microphone turns off.
+5. In **Settings**, set the robot's state to *Low battery* or the interests to *Nature lover* and say a sentence again: the answer changes, and *Reply* shows why. This applies to this call only.
+6. Press **That helped** in *Settings → Reply* to save the turn as an experience (without what was said), then **End call**: the microphone turns off.
 
 No microphone? Use **Settings → Test clips**, or type there. The offline demo only knows the three demo situations and a few small-talk lines (the page says so). For an open conversation, set `GEMINI_API_KEY` in your shell and start it without `--offline-demo`.
 

@@ -405,6 +405,7 @@ def test_the_page_is_told_when_words_leave_the_computer() -> None:
     assert describe(_services())["llm_hosted"] is False
     hosted = ScriptedLLM(lambda *a: {}, name="gemini-3.5-flash-lite")
     assert describe(_services(llm=hosted))["llm_hosted"] is True
+    assert describe(_services(llm=hosted))["model"] is None  # a model name, not a choice in the settings
 
 
 # --------------------------------------------------------------------------- settings

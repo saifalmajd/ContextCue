@@ -285,10 +285,11 @@ def llm_flags(services: Services, model: str | None) -> dict[str, Any]:
 
     if is_spec(model):
         flags = describe_spec(model)
-        return {"model": model, "llm_scripted": flags["scripted"], "llm_hosted": flags["hosted"]}
+        return {"model": model, "llm_name": model, "llm_scripted": flags["scripted"], "llm_hosted": flags["hosted"]}
     llm = services.llm(model) if services.llm_available else None
     return {
-        "model": model,
+        "model": None,  # a model name for the configured providers (--llm auto): no choice in the settings matches it
+        "llm_name": llm.name if llm else None,
         "llm_scripted": bool(llm and llm.name == "scripted-demo"),
         "llm_hosted": bool(llm and any(p in llm.name.lower() for p in ("gemini", "groq", "openrouter"))),
     }

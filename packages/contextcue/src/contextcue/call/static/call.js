@@ -130,7 +130,7 @@ function render() {
 function flags() {
   if (state.flags) return state.flags;
   const info = state.info || {};
-  return { model: info.model, scripted: Boolean(info.llm_scripted), hosted: Boolean(info.llm_hosted) };
+  return { model: info.model, name: info.llm_name, scripted: Boolean(info.llm_scripted), hosted: Boolean(info.llm_hosted) };
 }
 
 function providerOf(spec) { return spec ? String(spec).split(":")[0] : ""; }
@@ -140,7 +140,8 @@ function modelLabel(m) { return m === "scripted" ? "Scripted" : (/^[a-z]+$/.test
 function privacyLine() {
   const f = flags();
   const who = COMPANY[providerOf(f.model)];
-  return f.hosted && who ? t("sentTo")(who) : t("localOnly");
+  if (!f.hosted) return t("localOnly");
+  return who ? t("sentTo")(who) : t("hosted").trim();  // a provider chain from the environment: no single company
 }
 
 function renderModels() {
@@ -242,9 +243,9 @@ function renderInfo() {
     list.append(div);
   };
   const f = flags();
-  row(t("llm"), f.scripted ? t("scripted") : f.model || info.llm || t("none"), f.scripted);
-  row(t("recognition"), info.stt_simulated ? `${t("simulated")} (${info.stt})` : info.stt || t("none"), info.stt_simulated);
-  row(t("voice"), info.tts_simulated ? `${t("simulated")} (${info.tts})` : info.tts || t("none"), info.tts_simulated);
+  row(t("llm"), f.scripted ? t("scripted") : f.name || f.model || t("none"), f.scripted);
+  row(t("recognition"), info.stt || t("none"), info.stt_simulated);  // a simulated provider says so in its name
+  row(t("voice"), info.tts || t("none"), info.tts_simulated);
   $("privacy").textContent = `${t("privacy")} ${privacyLine()}`;
   $("console-link").hidden = !info.console;
   const clips = $("clip-list");
@@ -433,7 +434,9 @@ function onMessage(ev) {
     case "settings":
       state.states = state.states === null ? null : msg.states;
       state.preset = msg.preset;
-      state.flags = { model: msg.model, scripted: Boolean(msg.llm_scripted), hosted: Boolean(msg.llm_hosted) };
+      state.flags = {
+        model: msg.model, name: msg.llm_name, scripted: Boolean(msg.llm_scripted), hosted: Boolean(msg.llm_hosted),
+      };
       if (msg.model) { state.model = msg.model; localStorage.setItem("contextcue.model", msg.model); }
       render();
       break;
