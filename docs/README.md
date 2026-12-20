@@ -14,7 +14,7 @@
 | [ui.md](ui.md) | The Gradio interface: tabs, voice, interest presets, how to run it |
 | [design.md](design.md) | Design decisions and their rationale, risks and mitigations |
 | [setup.md](setup.md) | Install, extras, commands and every configuration variable |
-| [voice.md](voice.md) | Voice and robot support: providers, failures, robot adapters, the supervised turn, open decisions |
+| [voice.md](voice.md) | Voice and robot support: the call page, providers, failures, robot adapters, the supervised turn, open decisions |
 | [demo.md](demo.md) | A ten-minute demo, step by step, with no key and no microphone |
 | [testing.md](testing.md) | How to run the tests, what they cover, the latest results |
 | [privacy.md](privacy.md) | What is recorded, where it goes and for how long |

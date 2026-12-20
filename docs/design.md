@@ -42,6 +42,8 @@ ContextCue builds on the framework of Miccoli et al., *An Ontology-Grounded Know
 19. **A speech failure never becomes a guess.** No audio, silence, a timeout, a cancel or an LLM outage before the situation is read stop the turn with a short spoken message and no decision. After reading, an LLM outage falls back to the engine's choice, which is always feasible.
 20. **Keep what was said only when asked.** Recordings are deleted as soon as they are read, and saved experiences leave out the transcript of a voice turn unless the user opts in.
 21. **A robot adapter has no movement call.** It reports capabilities and state, records one utterance on request, plays audio and stops safely. Every supervised turn ends with the safe stop, also after a disconnect, and an operator can veto the reply before the robot says it. The target robot is not confirmed, so only a simulator and a desktop adapter ship.
+22. **Small talk decides nothing.** In a conversation, the LLM may say that the user is only greeting, thanking or chatting. The robot then answers briefly and suggests nothing, and the engine is not asked, so no strategy is chosen and nothing it excluded can come back. The alternative, a "user chats" event in the seed, would change the ontology, which is still being agreed. `respond()` keeps its contract and never returns small talk.
+23. **A call page for talking, a console for operating.** The hands-free page (voice activity detection in the browser, sentence-by-sentence speech, interruptions) is separate from the Gradio interface, which stays as the console with every trace. Both use the same session functions and engine. Kokoro is the default voice because it is natural, local and free; Gemini's voice is optional, as it sends the reply text to Google. Replies are written for the ear (short, warm, formal "Lei" in Italian), and the explanation is shown, not spoken.
 
 ## Risks and mitigations
 
@@ -56,4 +58,6 @@ ContextCue builds on the framework of Miccoli et al., *An Ontology-Grounded Know
 | The free-text reply mentions an excluded activity | Not checked by code: the reply prompt forbids it and gets only the trace's facts. The chosen strategy is always feasible, but the wording is the LLM's |
 | Speech recognition mishears | The transcript is shown in the dialogue, the user can retype, and nothing is decided from silence or an empty transcript |
 | A local LLM is too slow for a spoken turn | Every stage has a time limit and the robot says so; Gemini, or a smaller local model, for live demos |
+| The robot hears itself and interrupts its own reply | Echo cancellation in the browser, a higher and longer threshold to interrupt while it speaks, and headphones for demos |
+| The call is slow on a busy or small computer | Speech is streamed sentence by sentence, models are loaded and warmed up at start, and the page shows when it is thinking; a fast hosted LLM for open conversation |
 | The demo audio is synthetic | Real voices, accents and noise are untested; the simulated recogniser is labelled as such |

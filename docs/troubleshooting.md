@@ -18,4 +18,9 @@
 | `UnknownEntityError: unknown Interest` | an interest id that is not in the graph | use the ids from the profile tab or the seed |
 | Neo4j tests skipped | `CONTEXTCUE_NEO4J_URI` is not set | `docker compose up -d --wait neo4j`, then set it to `bolt://127.0.0.1:7687` |
 | `contextcue seed` refuses | the graph is not empty | `contextcue seed --reset` (it deletes only ContextCue nodes) |
+| The call page says Kokoro's model is missing, or uses the macOS voice | Kokoro is not installed or not downloaded | `pip install -e "packages/contextcue[kokoro]"`, then `contextcue-call --download-voice` |
+| The robot cuts itself off while speaking | the microphone hears the speakers | use headphones, or lower the speaker volume; the browser's echo cancellation needs Chrome, Edge or Safari |
+| The call page never hears me | microphone blocked, or the page is not on 127.0.0.1 or HTTPS | allow the microphone in the browser's address bar; open http://127.0.0.1:7870/ rather than the machine's network address |
+| Every sentence gets "I'm listening. Tell me more." | the offline demo only knows the three demo situations | say one of them, or set `GEMINI_API_KEY` and start without `--offline-demo` |
+| Long pauses before the robot speaks | a busy computer, or a slow local LLM | close other heavy programs; use Gemini for open conversation; `CONTEXTCUE_WHISPER_MODEL=tiny` for faster recognition |
 | mypy reports `mcp` imports missing | the `[mcp]` extra is not installed | `pip install -e "packages/contextcue[mcp]"`, as CI does |

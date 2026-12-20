@@ -27,6 +27,8 @@ No test needs a network, a key or a microphone. The local-Whisper tests run only
 | `test_ui.py` | the interface's session logic and that the page builds |
 | `test_voice.py` | the bundled clips, silence detection, the simulated recogniser (also after re-encoding), a voice turn equal to the typed turn in English and Italian, Italian speech on an English page, the transcript kept out of saved experiences, no audio, silence, too long, timeout, cancel, recogniser and speech failures, every LLM down; local Whisper on three clips; `say` leaves no file |
 | `test_interests.py` | active interests from the context on both stores, the nature preset changing the choice and the trace, safety still winning, unknown ids refused, what-if, determinism, presets in the session |
+| `test_conversation.py` | small talk never reaches the engine, a real situation still does, history changes the wording but not the decision, `respond()` never returns small talk, fallbacks when the LLM fails, the spoken-style and formal "Lei" rules in the prompts |
+| `test_call.py` | the call page's WebSocket: typed small talk, a spoken clip and browser PCM, silence ignored, too long, an interruption that drops the rest of the reply, the LLM down, a failing voice, feedback, the console mount, the command; Kokoro and Gemini voices with fakes; sentence splitting |
 | `test_robot.py` | the adapter protocol (and that no adapter moves the robot), a supervised turn on the simulator, the robot's state in the decision, a disconnect at connect, listen and speak, the operator's veto, nothing heard, a failing safe stop, the desktop adapter without a microphone and with a given clip, the `contextcue-robot` command |
 
 ## Latest results
@@ -46,6 +48,13 @@ Measured on 2026-12-20 on an Apple M1 Max, Python 3.11.15, Gradio 6.34, Neo4j 5 
 | README robot command with `--stt simulated`, offline (`HF_HUB_OFFLINE=1`, empty model cache) | both turns ok, safe stop done, exit 0. The same without `--stt simulated` ends each turn as `stt_failed` with a spoken "could you say it again" and the safe stop, because Whisper's model is not cached |
 | Wheel in a fresh Python 3.13 venv with `[ui]` only | `contextcue-robot` and `contextcue-ui` run, on the simulated recogniser, labelled as such |
 | Server image (`docker compose build server`) | builds; `POST /v1/decide` with `active_interests` chose `suggest_gardening`, `interest_source: context` |
+
+Since the call page (same machine, under heavy load from other work):
+
+| Check | Result |
+|---|---|
+| CI's install (`[server,mcp,ui,dev]`), Python 3.11, with Neo4j | 372 passed, 4 skipped; coverage 91.0% against the 90% gate; ruff and `mypy --strict` clean (48 files) |
+| Call page in headless Chrome, fake microphone | English: heard, decided and spoken, back to listening by itself. Italian with an interruption: the robot stopped and answered the new utterance (see [voice.md](voice.md#results-so-far)) |
 
 ## By hand
 

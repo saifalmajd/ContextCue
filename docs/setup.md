@@ -22,6 +22,7 @@ pip install -e "packages/contextcue[ui,llm,voice,dev]"
 | `llm` | google-genai, httpx | `contextcue-agent`, LLM providers |
 | `ui` | Gradio (and the `llm` packages) | `contextcue-ui`, `contextcue-robot` |
 | `voice` | faster-whisper, numpy | real speech recognition on this computer; without it, the simulated recogniser |
+| `kokoro` | kokoro-onnx (onnxruntime, phonemizer, espeak-ng: GPL-3.0) | a natural local voice; then `contextcue-call --download-voice` once (350 MB) |
 | `dev` | pytest, ruff, mypy | the tests and checks |
 
 The first use of Whisper downloads its `base` model (about 140 MB) from Hugging Face. After that, set `HF_HUB_OFFLINE=1` to make sure it never goes online.
@@ -33,10 +34,11 @@ The first use of Whisper downloads its `base` model (about 140 MB) from Hugging 
 | `contextcue` | seed, demo, decide, explain, schema, export-owl, serve |
 | `contextcue-agent` | the agent layer from the terminal: `demo`, `say "..."` |
 | `contextcue-ui` | the Gradio interface; `--stt auto\|whisper\|simulated\|off`, `--tts auto\|say\|espeak\|simulated\|off`, `--offline-demo`, `--store`, `--host`, `--port` |
+| `contextcue-call` | the hands-free call page at http://127.0.0.1:7870/, with the Gradio console at `/console`; `--offline-demo`, `--stt auto\|whisper\|simulated`, `--tts auto\|kokoro\|gemini\|say\|espeak\|simulated`, `--no-console`, `--download-voice` (see [voice.md](voice.md)) |
 | `contextcue-robot` | supervised voice turns on a robot adapter (see [voice.md](voice.md)) |
 | `contextcue-mcp` | the MCP server over stdio |
 
-`contextcue-ui` binds to 127.0.0.1 by default. `--share` creates a temporary public Gradio link: do not use it with real users or real data.
+`contextcue-ui` and `contextcue-call` bind to 127.0.0.1 by default; the browser allows the microphone there, and elsewhere only over HTTPS. `--share` creates a temporary public Gradio link: do not use it with real users or real data.
 
 ## Environment variables
 
@@ -56,6 +58,9 @@ Nothing is required for the offline demo. Keys stay in your shell or a local, un
 | `CONTEXTCUE_LLM` | every provider with a key, in the order above | the provider chain, e.g. `gemini,ollama` |
 | `CONTEXTCUE_WHISPER_MODEL` | `base` | Whisper model size (`tiny`, `base`, `small`, ...) |
 | `CONTEXTCUE_TTS_VOICE_EN`, `CONTEXTCUE_TTS_VOICE_IT` | `Samantha`, `Alice` | macOS voices |
+| `CONTEXTCUE_KOKORO_DIR` | `~/.cache/contextcue/kokoro` (or under `XDG_CACHE_HOME`) | where Kokoro's model files are |
+| `CONTEXTCUE_KOKORO_VOICE_EN`, `CONTEXTCUE_KOKORO_VOICE_IT` | `af_heart`, `if_sara` | Kokoro voices (Italian also `im_nicola`) |
+| `CONTEXTCUE_GEMINI_TTS_MODEL`, `CONTEXTCUE_GEMINI_TTS_VOICE` | `gemini-2.5-flash-preview-tts`, `Aoede` | Gemini's voice, with `--tts gemini` only |
 | `HF_HUB_OFFLINE` | unset | `1`: Whisper never downloads |
 | `GRADIO_TEMP_DIR` | the system temp folder | where Gradio keeps uploaded and generated audio, briefly (see [privacy.md](privacy.md)) |
 

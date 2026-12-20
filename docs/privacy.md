@@ -4,8 +4,8 @@ ContextCue is meant for an assistive robot in someone's home, so it keeps as lit
 
 ## What is never done
 
-- **No background recording.** Audio is recorded only between pressing *Record* and *Stop* in the page, or while a robot adapter's `listen()` runs for one utterance.
-- **No paid or cloud speech service.** Recognition (Whisper) and speech (`say`, `espeak-ng`) run on the computer. The simulated providers do not process speech at all.
+- **No background recording.** In the Gradio page, audio is recorded only between *Record* and *Stop*. On the call page, the microphone is open only while a conversation is on (from *Start conversation* to *End conversation*, with the browser's microphone indicator lit). A robot adapter's `listen()` records one utterance.
+- **No paid or cloud speech service by default.** Recognition (Whisper) and speech (Kokoro, `say`, `espeak-ng`) run on the computer. The simulated providers do not process speech at all. Gemini's voice is used only when started with `--tts gemini`; then the robot's reply text (not the user's voice) goes to Google.
 - **No user data in the repository.** The seed is synthetic. The test clips are synthetic speech of three made-up sentences.
 
 ## Where data goes in one voice turn
@@ -22,6 +22,18 @@ ContextCue is meant for an assistive robot in someone's home, so it keeps as lit
 **Saved experiences do not contain what was said aloud.** After a voice turn, the Experience keeps the event, the strategy, the outcome and the emotional load, and its description is the event's name. Only if the user ticks *Store what was said in saved experiences* does it keep the transcript. Typed turns keep the typed text, as before.
 
 The reply audio could be deleted earlier only by giving up streaming it to the browser; five minutes is the trade-off. `GRADIO_TEMP_DIR` moves the cache to a folder of your choice, for example an encrypted volume.
+
+## In a call (the call page)
+
+| Data | Where | How long |
+|---|---|---|
+| The microphone stream | the browser only | while the conversation is on. The page decides in the browser when someone is speaking; silence and background noise never leave it |
+| An utterance | sent over the WebSocket to the local server, as 16 kHz PCM in memory | the length of the turn. **Never written to disk**: there is no upload file and no cache |
+| What was said and replied | the page (browser memory) and the call's server object, which keeps the last six exchanges so the reply follows on | until the conversation ends or the page is closed |
+| The reply audio | generated in memory, sent to the browser and played | not stored on either side |
+| *That helped* / *Not now* | an Experience in the graph, **without** what was said | until the graph is reset |
+
+The page says this under the controls, in English and Italian. A false start (a cough, a door) is dropped in the browser if it is shorter than about a quarter of a second, and quietly ignored by the server if it is silent.
 
 ## Cloud LLMs
 

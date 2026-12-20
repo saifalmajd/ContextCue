@@ -22,7 +22,7 @@ ContextCue does **not** understand language and does **not** write the robot's r
 ## Contents
 
 - [What you get](#what-you-get)
-- [Voice demo (no Docker, no key)](#voice-demo-no-docker-no-key)
+- [Talk to it (no Docker, no key)](#talk-to-it-no-docker-no-key)
 - [Quickstart (five minutes)](#quickstart-five-minutes)
 - [Architecture](#architecture)
 - [How a decision is made](#how-a-decision-is-made)
@@ -43,42 +43,49 @@ ContextCue does **not** understand language and does **not** write the robot's r
 | `contextcue[mcp]` | [`contextcue.mcp`](packages/contextcue/src/contextcue/mcp/server.py) | Least-privilege MCP server: three read-only tools and the two enrichment writes |
 | `contextcue-client` (npm) | [`packages/contextcue-js`](packages/contextcue-js) | TypeScript client for the HTTP API, no runtime dependencies |
 | `contextcue[ui]`, `[voice]` | [`contextcue.ui`](packages/contextcue/src/contextcue/ui), [`contextcue.voice`](packages/contextcue/src/contextcue/voice) | Gradio interface in English and Italian, with push-to-talk voice; local Whisper with `[voice]` |
+| Call page | [`contextcue.call`](packages/contextcue/src/contextcue/call) | `contextcue-call`: a hands-free voice conversation in the browser, with a natural local voice (`[kokoro]`) |
 | Robot adapters | [`contextcue.robot`](packages/contextcue/src/contextcue/robot) | Adapter protocol, simulator, desktop adapter, and the supervised `contextcue-robot` runner |
 | Docker | [`Dockerfile`](packages/contextcue/Dockerfile), [`docker-compose.yml`](docker-compose.yml) | Server image and a local stack of Neo4j plus the server |
 | Docs | [`docs/`](docs) | [Architecture](docs/architecture.md), [ontology](docs/ontology.md), [Python API](docs/api-python.md), [HTTP API](docs/api-http.md), [MCP](docs/mcp.md), [evaluation](docs/evaluation.md), [setup](docs/setup.md), [voice and robot](docs/voice.md), [demo](docs/demo.md), [tests](docs/testing.md), [privacy](docs/privacy.md), [troubleshooting](docs/troubleshooting.md) |
 
-## Voice demo (no Docker, no key)
+## Talk to it (no Docker, no key)
 
-One spoken turn, end to end, on any computer with Python 3.11 or later. No API key, no microphone and no network are needed after the install.
+A hands-free conversation in the browser, in English or Italian, on any computer with Python 3.11 or later:
 
 ```bash
 git clone https://github.com/Syf-Almjd/ContextCue.git
 cd ContextCue
 python3 -m venv .venv && . .venv/bin/activate
-pip install -e "packages/contextcue[ui,llm,voice]"
-
-# The interface: open http://127.0.0.1:7860, Conversation tab, then a button under "Test clips (no microphone needed)"
-contextcue-ui --store memory --offline-demo --stt simulated
-
-# The same turn for a robot, from the terminal (simulated robot)
-contextcue-robot --offline-demo --stt simulated --yes --sample pill_it --sample gardening_en --states low_battery
+pip install -e "packages/contextcue[ui,llm,voice,kokoro]"
+contextcue-call --download-voice                  # the natural local voice, once (350 MB)
+contextcue-call --store memory --offline-demo     # open http://127.0.0.1:7870/ and press Start conversation
 ```
 
-`--offline-demo` replaces the LLM with a scripted one that knows the three demo sentences, and `--stt simulated` recognises the bundled test clips. Both are labelled as simulated on the page. Leave `--stt` out to use local Whisper, which also understands your own voice in English or Italian; its first use downloads the model (about 140 MB) once, so do that before a demo. Without `[voice]`, the page falls back to the simulated recogniser on its own. The full walkthrough is in [docs/demo.md](docs/demo.md).
+Speak, and the robot answers out loud, sentence by sentence; talk over it and it stops to listen. Small talk gets a short, warm reply and decides nothing; a real situation goes through the engine, and *Why this reply* shows what it decided and ruled out. Typing and the bundled test clips work without a microphone. The Gradio console, with every trace, is at `/console`.
 
-<p align="center"><img src="docs/assets/voice-turn.png" alt="The Conversation tab after a spoken turn: the transcript, the robot's spoken reply with its audio player, and the decision with its trace" width="900"></p>
+`--offline-demo` uses a scripted LLM, labelled on the page: it knows the three demo situations and a few small-talk lines. For an open conversation, set `GEMINI_API_KEY` in your shell and leave the flag out. Whisper downloads its model (about 140 MB) on first use; after the two downloads, nothing goes online. The walkthrough is in [docs/demo.md](docs/demo.md), and how the call works in [docs/voice.md](docs/voice.md).
+
+<p align="center"><img src="docs/assets/call.png" alt="The call page after a spoken turn: what the user said, the robot's reply, and what it decided" width="900"></p>
 
 ```mermaid
 flowchart LR
-    MIC["Push to talk<br/>(browser or robot mic)"] --> STT["Speech to text<br/>Whisper · simulated"]
-    STT --> TURN["chat_turn<br/>same as typed chat"]
-    TYPE["Typed text"] --> TURN
-    TURN --> LLM1["LLM reads the situation"]
-    LLM1 --> ENG["Engine decides<br/>what is feasible"]
+    MIC["Microphone<br/>(browser or robot)"] --> VAD["Turn-taking<br/>speech start · pause · interrupt"]
+    VAD --> STT["Speech to text<br/>Whisper (local)"]
+    TYPE["Typed text"] --> CONV
+    STT --> CONV{"Small talk?"}
+    CONV -- yes --> CHAT["Short reply<br/>no decision"]
+    CONV -- no --> ENG["Engine decides<br/>what is feasible"]
     ENG --> LLM2["LLM picks among the feasible<br/>and phrases the reply"]
-    LLM2 --> TTS["Text to speech<br/>say · espeak · simulated"]
+    CHAT --> TTS["Text to speech, sentence by sentence<br/>Kokoro (local) · Gemini · say"]
+    LLM2 --> TTS
     TTS --> OUT["Browser audio<br/>or robot speaker"]
     OUT --> STOP["Safe stop<br/>(robot turn)"]
+```
+
+The same turn without a browser, for a robot (simulated, no network):
+
+```bash
+contextcue-robot --offline-demo --stt simulated --yes --sample pill_it --sample gardening_en --states low_battery
 ```
 
 ## Quickstart (five minutes)
@@ -284,7 +291,7 @@ Every result shows its trace. The labels switch between English and Italian. Wit
 
 ## Voice and robot
 
-The conversation tab takes speech as well as text. A recording is transcribed, goes through exactly the same turn as typed text, and the reply is spoken back in the language the user spoke. Silence, a missing microphone, a timeout, the Stop button or a failing provider end the turn with a short message and no decision. Recordings are deleted as soon as they are read. See [docs/voice.md](docs/voice.md) and [docs/privacy.md](docs/privacy.md).
+`contextcue-call` is a hands-free conversation (see [Talk to it](#talk-to-it-no-docker-no-key)). The Gradio conversation tab also takes speech, push to talk. A recording is transcribed, goes through exactly the same turn as typed text, and the reply is spoken back in the language the user spoke. Silence, a missing microphone, a timeout, the Stop button or a failing provider end the turn with a short message and no decision. Recordings are deleted as soon as they are read. See [docs/voice.md](docs/voice.md) and [docs/privacy.md](docs/privacy.md).
 
 For a robot, `contextcue.robot` defines a small adapter: capabilities, state, audio in and out, and a safe stop. There is no movement call. `contextcue-robot` runs supervised turns (listen, decide, the operator approves, speak, stop) on the simulator or on this computer's speaker. A real robot's adapter is added once the robot and its SDK are confirmed; nothing here has run on a robot yet.
 
@@ -352,6 +359,7 @@ ContextCue/
 │   │   │   ├── agent/              # OCC and LLM layer ([llm] extra)
 │   │   │   ├── ui/                 # Gradio interface ([ui] extra)
 │   │   │   ├── voice/              # speech in and out, test clips
+│   │   │   ├── call/               # the hands-free call page
 │   │   │   └── robot/              # robot adapters, supervised turn
 │   │   ├── tests/                  # pytest
 │   │   ├── openapi.json

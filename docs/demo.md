@@ -30,7 +30,23 @@ Open <http://127.0.0.1:7860>. `--offline-demo` replaces the LLM with a scripted 
 1. **Conversation tab.** Click the example "My daughter just called, she can't come on Sunday anymore." and **Send**. Point at the result: the robot's OCC emotion (pity → sadness), the strategy (*Suggest a video call*, chosen by the LLM among the engine's feasible candidates), what was excluded and why (the comforting gesture: the robot has no arms), and the **Full trace**.
 2. Switch **Language** to *Italiano*: the page, the trace and the replies follow.
 
-## 3. One full voice turn
+## 3. A hands-free conversation (the call page)
+
+```bash
+pip install -e "packages/contextcue[ui,voice,kokoro]"
+contextcue-call --download-voice                 # once, 350 MB
+contextcue-call --store memory --offline-demo    # http://127.0.0.1:7870/
+```
+
+1. Press **Start conversation** and allow the microphone (headphones help: the robot then never hears itself).
+2. Say "Hello, how are you?" The robot answers small talk and suggests nothing; *Why this reply* says there was nothing to decide.
+3. Say one of the demo sentences, for example "Oh no, the pill this morning, I completely forgot about it." or in Italian "Ha appena chiamato mia figlia, domenica non può più venire." The robot answers in the language you spoke; *Why this reply* shows what it decided and what it ruled out.
+4. While it is talking, start speaking: it stops and listens.
+5. Press **That helped** to save the turn as an experience (without what was said), and **End conversation**: the microphone turns off.
+
+No microphone? Use **Test clips**, or type. The offline demo only knows the three demo situations and a few small-talk lines (the page says so). For an open conversation, set `GEMINI_API_KEY` in your shell and start it without `--offline-demo`.
+
+## 4. One full voice turn
 
 Still on the Conversation tab, under **Speak to the robot**:
 
@@ -50,19 +66,19 @@ contextcue-ui --store memory --offline-demo --stt whisper    # needs the [voice]
 
 With `--offline-demo` the scripted LLM still only understands the three sentences, but it tolerates the small differences of real recognition. With a configured LLM (below), anything can be said.
 
-## 4. The decision boundary
+## 5. The decision boundary
 
 1. **Robot profile tab.** Tick `low_battery` under the states and **Apply**. Back in the Conversation tab, click the clip `[en] No thanks, I don't feel like gardening today.`: the walk and gardening are excluded in the summary (battery, and the right to decline), whatever the LLM would prefer.
 2. **Manual situation tab.** Choose the event *robot failed commitment*, set the agent to *robot* and tick *The robot does what it said it would do…* under *violated*. **Run**: the OCC appraisal gives shame, which maps to remorse, and the robot chooses *Apologize and repair*. Setting *Well-being* to *hinders* as well makes the OCC emotion remorse itself.
 
-## 5. An interest preset changes the robot's response
+## 6. An interest preset changes the robot's response
 
 1. **Manual situation tab:** event *user expresses boredom*, user emotion *sadness*, no other change. **Run**: *Suggest a video call*.
 2. **Robot profile tab:** Preset **Nature lover** (gardening and short walks only; edit the ticks if you like), then **Apply**. The interests table now shows only those two.
 3. Run the same manual situation again: *Suggest gardening*. The trace shows the interest pathway from `interest_gardening`, and `interest_source: context`.
 4. With `low_battery` ticked as well, the walk stays excluded: a preset never overrides safety.
 
-## 6. A supervised robot turn (simulator)
+## 7. A supervised robot turn (simulator)
 
 ```bash
 contextcue-robot --offline-demo --stt simulated --sample pill_en                 # answer the y/n prompts

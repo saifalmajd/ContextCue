@@ -113,6 +113,10 @@ turn.selection.strategy      # 'suggest_video_call_family'
 turn.reply, turn.explanation
 agent.feedback(turn, "accepted", "positive")
 
+# In a conversation: small talk gets a ChatTurn (a reply, no decision); the rest an AgentTurn.
+history = [("Hello!", "Hello! It's lovely to hear from you.")]
+turn = agent.converse("Thanks, that's kind of you.", history=history)   # ChatTurn: turn.strategy is None
+
 # Without an LLM, from a structured situation (e.g. set in the interface):
 Agent(Engine(MemoryStore.from_seed())).decide(
     {"type": "user_missed_medication"},

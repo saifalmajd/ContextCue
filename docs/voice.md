@@ -13,6 +13,44 @@ flowchart LR
     out --> stop["robot.stop()<br/>always, also on disconnect"]
 ```
 
+## The call page: a hands-free conversation
+
+`contextcue-call` serves a page for talking with the robot the way you talk to a person: start the conversation once, speak, and the robot answers out loud; talk over it and it stops to listen. Typing is always possible, and the Gradio interface is mounted next to it at `/console` as the operator's view, sharing the engine.
+
+<p align="center"><img src="assets/call.png" alt="The call page after a spoken turn: what the user said, the robot's reply, and what it decided and ruled out" width="760"></p>
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant B as Browser (call page)
+    participant S as contextcue-call
+    U->>B: speaks
+    Note over B: voice activity detection:<br/>speech starts, 0.76 s of quiet ends it
+    B->>S: the utterance, 16 kHz PCM (WebSocket)
+    S->>S: Whisper → converse(): small talk, or the engine decides → reply
+    S-->>B: the reply text, then audio one sentence at a time
+    B->>U: plays sentence 1 while sentence 2 is synthesised
+    U->>B: talks over the robot
+    B->>S: interrupt (the rest of the reply is dropped)
+```
+
+How it behaves:
+
+- **Turn-taking in the browser.** The page measures the microphone level against the room's noise and starts an utterance after about 80 ms of speech; 0.76 s of quiet ends it. While the robot speaks, the user must be louder and speak for about 200 ms to interrupt, so the robot's own voice (after the browser's echo cancellation) does not cut it off. Headphones make this more reliable.
+- **Streaming speech.** The reply is split into sentences; the first is spoken as soon as it is synthesised, and the rest follow while it plays.
+- **Small talk decides nothing.** A greeting, thanks or "how are you" gets a short, warm reply that suggests nothing, and the engine is not asked (`Agent.converse` returns a `ChatTurn`). Anything about health, feelings, plans, family or a request goes through the engine as before.
+- **Written for speech.** Replies are one or two short sentences in the user's language, with formal but warm "Lei" in Italian, and no ids or technical words; the explanation is shown under *Why this reply*, not spoken. The last six exchanges are passed along so the wording follows on; the decision depends on the current sentence only (tested).
+- **Quiet failures.** Silence and short noises are ignored without a word. Every other failure is said out loud with the messages below, and never turns into a guessed decision.
+- **Labels.** The page shows which recogniser, voice and LLM are in use, and marks the offline demo's scripted replies and any simulated provider.
+
+```bash
+pip install -e "packages/contextcue[ui,voice,kokoro]"
+contextcue-call --download-voice                 # Kokoro's model, once (350 MB)
+contextcue-call --store memory --offline-demo    # http://127.0.0.1:7870/
+```
+
+With `--offline-demo` the LLM is scripted: it knows the three demo situations (spoken in English or Italian) and answers small talk with a few fixed lines. An open conversation needs a real LLM (`GEMINI_API_KEY`, see [setup.md](setup.md)); local models on the development machine took 26–50 s a turn, too slow for a call.
+
 ## One voice turn
 
 `contextcue.ui.session.voice_chat_turn(services, session, clip)` is the whole turn, and both the interface and the robot runner call it:
@@ -41,17 +79,19 @@ All messages exist in English and Italian.
 
 ## Speech providers
 
-Two small protocols, `SpeechToText.transcribe(clip, language)` and `TextToSpeech.synthesize(text, language)`, keep the providers replaceable. Everything shipped is local and free: no key and no paid service.
+Two small protocols, `SpeechToText.transcribe(clip, language)` and `TextToSpeech.synthesize(text, language)`, keep the providers replaceable. Everything is local and free except Gemini's voice, which is used only when asked for by name.
 
 | Provider | Kind | Needs | Notes |
 |---|---|---|---|
 | `WhisperSTT` | speech to text | `pip install "contextcue[voice]"` (faster-whisper) | `base` model by default (`CONTEXTCUE_WHISPER_MODEL`). Downloaded once from Hugging Face, then offline (`HF_HUB_OFFLINE=1`). About 0.5 s per clip on an Apple M1 Max |
 | `SimulatedSTT` | speech to text, **simulated** | nothing | Not recognition: it identifies the bundled test clips by their sound envelope and returns their known text. Any other audio is refused |
+| `KokoroTTS` | text to speech | `pip install "contextcue[kokoro]"` and `contextcue-call --download-voice` (350 MB, once) | An open neural voice (Kokoro-82M, Apache-2.0 weights) on this computer: natural in English (`af_heart`), good in Italian (`if_sara`, or `im_nicola`); `CONTEXTCUE_KOKORO_VOICE_EN`, `CONTEXTCUE_KOKORO_VOICE_IT`. Loaded and warmed up at start. Its phonemizer and espeak-ng are GPL-3.0: they come only with this optional extra, never in the contextcue wheel |
+| `GeminiTTS` | text to speech, **hosted** | `GEMINI_API_KEY` and the `[llm]` extra; `--tts gemini` | Google's voices; the reply text goes to Google. Model `CONTEXTCUE_GEMINI_TTS_MODEL` (default `gemini-2.5-flash-preview-tts`), voice `CONTEXTCUE_GEMINI_TTS_VOICE` (`Aoede`). Tested with a fake client only: no key was used |
 | `SayTTS` | text to speech | macOS | Voices Samantha (en) and Alice (it); `CONTEXTCUE_TTS_VOICE_EN`, `CONTEXTCUE_TTS_VOICE_IT` |
 | `EspeakTTS` | text to speech | `espeak-ng` on Linux | robotic, but local |
 | `SimulatedTTS` | text to speech, **simulated** | nothing | a short chime instead of a voice; the reply is on screen |
 
-`--stt auto` picks Whisper when the `[voice]` extra is installed and the simulated recogniser otherwise; `--tts auto` picks `say`, then `espeak-ng`, then the chime. The interface shows which providers are in use, and says **Simulated speech** in bold when either one is simulated.
+`--stt auto` picks Whisper when the `[voice]` extra is installed and the simulated recogniser otherwise; `--tts auto` picks Kokoro when it is installed and downloaded, then `say`, then `espeak-ng`, then the chime. Gemini is never picked automatically. The interface shows which providers are in use, and says **Simulated speech** in bold when either one is simulated.
 
 ### Test clips
 
@@ -104,6 +144,15 @@ Ctrl-C stops the robot safely at any point. `--json` prints one report per turn.
 | **Simulated** (`SimulatedRobot`, simulated or Whisper recognition, `say`) | Full turns for all six clips; low battery excludes the walk and gardening; a disconnect at connect, listen or speak is reported and the safe stop runs; a veto keeps the robot silent; silence gives a spoken message and no decision. Covered by `tests/test_robot.py` |
 | **Desktop** (`DesktopRobot`, given clips, no playback in tests) | Full turn with an Italian clip; no microphone without `sounddevice` is reported as `no_microphone` |
 | **On a robot** | **Not run.** Blocked until the robot model, SDK and access are confirmed |
+
+The call page, measured on 2026-12-20 on an Apple M1 Max that other work kept at load average 17–124 (these times are pessimistic; measure again on an idle machine):
+
+| Check | Result |
+|---|---|
+| Headless Chrome with a fake microphone playing the English pill sentence | speech detected, Whisper transcribed it exactly, the reply was spoken and the page went back to listening by itself; end of speech to first audio 2.4 s |
+| Same, Italian, talking over the robot | the interruption stopped the robot and the new utterance was answered. Whisper `base` misheard "non mi va" as "non viva" from the degraded fake-microphone audio, so the scripted LLM took it for small talk; the clean clip is transcribed correctly |
+| Kokoro, warm, CPU | a short English sentence 0.7 s for 2 s of speech, an Italian one 2.2 s for 3.4 s; first audio about 0.6–1 s after the reply text in the WebSocket tests |
+| After an interruption | the next reply can wait for the sentence still being synthesised (up to about 3.6 s): ONNX cannot be stopped mid-sentence |
 
 ### Adding a real robot
 
