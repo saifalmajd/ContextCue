@@ -90,6 +90,7 @@ class Agent:
         robot_states: list[str] | None = None,
         declined_activities: Sequence[str] = (),
         user_preferences: Sequence[UserPreference | Mapping[str, Any]] = (),
+        active_interests: list[str] | None = None,
     ) -> AgentTurn:
         """A full turn from what the user said. Needs an LLM."""
         if self.llm is None:
@@ -106,6 +107,7 @@ class Agent:
             robot_states=robot_states,
             declined_activities=declined,
             user_preferences=user_preferences,
+            active_interests=active_interests,
             situation=ext.reading,
             log=log,
         )
@@ -120,6 +122,7 @@ class Agent:
         declined_activities: Sequence[str] = (),
         user_preferences: Sequence[UserPreference | Mapping[str, Any]] = (),
         text: str | None = None,
+        active_interests: list[str] | None = None,
     ) -> AgentTurn:
         """A turn from a structured situation, e.g. set in the interface. The LLM is optional.
 
@@ -136,6 +139,7 @@ class Agent:
             robot_states=robot_states,
             declined_activities=list(declined_activities),
             user_preferences=user_preferences,
+            active_interests=active_interests,
             situation=text or f"event {ev.type}",
             log=CallLog(),
         )
@@ -174,6 +178,7 @@ class Agent:
         user_preferences: Sequence[UserPreference | Mapping[str, Any]],
         situation: str,
         log: CallLog,
+        active_interests: list[str] | None = None,
     ) -> AgentTurn:
         cfg = self.config
         appraisal = appraise(frame, cfg.goal_priorities, cfg.standards) if frame is not None else None
@@ -186,6 +191,7 @@ class Agent:
                 "user_emotion": user_emotion,
                 "robot_emotion": robot_emotion,
                 "robot_states": robot_states,
+                "active_interests": active_interests,
                 "declined_activities": list(declined_activities),
                 "user_preferences": list(user_preferences),
             }

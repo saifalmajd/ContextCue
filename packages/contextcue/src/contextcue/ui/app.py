@@ -3,8 +3,9 @@
 Four tabs:
 
 - **Conversation**: the user's words go through the whole agent (LLM, OCC
-  appraisal, engine, LLM choice and reply). This is also where a voice front end
-  plugs in: whatever turns speech into text calls :func:`contextcue.ui.session.chat_turn`.
+  appraisal, engine, LLM choice and reply). They can be typed or spoken: push to
+  talk transcribes the audio and calls the same :func:`contextcue.ui.session.chat_turn`,
+  then the reply is spoken (:mod:`contextcue.voice`).
 - **Manual situation**: event, user emotion and OCC variables set by hand, no LLM
   needed, compared with the graph's fixed emotion.
 - **Robot profile**: goal priorities, standards, active states, reply language, LLM.
@@ -18,6 +19,7 @@ The language switch re-labels the page, and the robot's replies follow it.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import sys
 from collections.abc import Callable, Sequence
@@ -30,39 +32,46 @@ from contextcue.agent import LLMClient, LLMUnavailableError, llm_from_env
 from contextcue.agent.demo import SCENARIOS
 from contextcue.agent.llm import DEFAULT_GEMINI_MODEL
 from contextcue.engine import Engine
-from contextcue.seed import STATES
+from contextcue.seed import INTERESTS, STATES
 from contextcue.ui.i18n import LANGUAGES, REPLY_LANGUAGE, t
 from contextcue.ui.names import choices
 from contextcue.ui.session import (
     DEGREES,
     EFFECTS,
+    INTEREST_PRESETS,
     NO_EFFECT,
     PRIORITIES,
     Services,
     Session,
+    apply_interests,
     apply_profile,
     build_frame,
+    cancel_voice,
     chat_turn,
     comparison_markdown,
     exchanges_json,
     experiences_rows,
     explanation_text,
     graph_states,
+    interest_ids,
     interests_rows,
     localize_standards,
     manual_turn,
     new_session,
+    preset_interests,
     record_feedback,
     robot_card,
     save_states,
     summary_markdown,
     trace_markdown,
+    voice_chat_turn,
 )
 from contextcue.vocabulary import Activity, EmotionalLoad, Outcome
 
 ACTIVITIES = [a.value for a in Activity]
 STATE_IDS = [s["id"] for s in STATES]
 STATE_NAMES = {s["id"]: s["name"] for s in STATES}
+INTEREST_NAMES = {str(i["id"]): str(i["name"]) for i in INTERESTS}
 
 CSS = """
 .cc-muted, .cc-muted * {color: var(--body-text-color-subdued) !important}
@@ -240,7 +249,9 @@ def build_app(services: Services) -> gr.Blocks:
         c = opts(kind, ids)
         return lab.add(gr.Radio(c(en), value=value, label=t(en, label), **kw), label, choices=c)
 
-    with gr.Blocks(title="ContextCue", analytics_enabled=False) as demo:
+    # delete_cache: Gradio keeps uploaded and generated audio in its cache folder to serve it;
+    # files older than five minutes are removed every minute (voice turns also delete their input at once).
+    with gr.Blocks(title="ContextCue", analytics_enabled=False, delete_cache=(60, 300)) as demo:
         session = gr.State(None)
         lang = gr.State(en)
 
@@ -281,6 +292,7 @@ def build_app(services: Services) -> gr.Blocks:
                                 ),
                                 value="send",
                             )
+                        voice_ui = _voice_panel(lab, services) if services.voice_available else None
                         _md(lab, "examples")
                         with gr.Row():
                             ex_buttons = []
@@ -403,6 +415,25 @@ def build_app(services: Services) -> gr.Blocks:
                         stt = opts("state", STATE_IDS, STATE_NAMES)
                         p_states = lab.add(gr.CheckboxGroup(stt(en), label=t(en, "states")), "states", choices=stt)
                         p_save_states = lab.add(gr.Button(t(en, "save_states"), size="sm"), value="save_states")
+                        _md(lab, "sec_interests")
+                        _md(lab, "interests_help", elem_classes=["cc-muted"])
+
+                        def preset_opts(lg: str) -> list[tuple[str, str]]:
+                            return [(t(lg, f"preset_{k}"), k) for k in INTEREST_PRESETS]
+
+                        p_preset = lab.add(
+                            gr.Dropdown(preset_opts(en), value="graph", label=t(en, "interest_preset")),
+                            "interest_preset",
+                            choices=preset_opts,
+                        )
+                        int_opts = opts("interest", interest_ids(), INTEREST_NAMES)
+                        p_interests_on = lab.add(
+                            gr.CheckboxGroup(
+                                int_opts(en), value=preset_interests("graph"), label=t(en, "active_interests")
+                            ),
+                            "active_interests",
+                            choices=int_opts,
+                        )
                     with gr.Column():
                         _md(lab, "sec_standards")
                         std_table = lab.add(
@@ -581,6 +612,9 @@ def build_app(services: Services) -> gr.Blocks:
             sc = SCENARIOS[i]
             b.click(lambda lg, sc=sc: sc.text_it if lg == "it" else sc.text, [lang], [user_text])
 
+        if voice_ui is not None:
+            _wire_voice(services, voice_ui, chat_res, [observations, chat_declined], chatbot, session, lang, results)
+
         def on_clear(lg: str) -> tuple[Any, ...]:
             return [], t(lg, "result_empty"), "", "", None, gr.update(visible=False)
 
@@ -662,22 +696,43 @@ def build_app(services: Services) -> gr.Blocks:
 
         def on_apply(*args: Any) -> tuple[Any, ...]:
             n = len(cfg.goals)
-            prios, (rows, states, reply_lang, short, use_llm, model, s, lng) = args[:n], args[n:]
+            prios, rest = args[:n], args[n:]
+            (rows, states, reply_lang, short, use_llm, model, preset, active, s, lng) = rest
             try:
                 apply_profile(services, s, prios, _rows(rows), reply_lang, short, use_llm, model, states or [])
+                apply_interests(s, preset or "graph", active or [])
             except Exception as err:
-                return t(lng, "msg_error", error=err), gr.update(), gr.update(), s
+                return t(lng, "msg_error", error=err), gr.update(), gr.update(), gr.update(), s
             std_ids[:] = [x.id for x in s.config.standards]
             std_names.clear()
             std_names.update({x.id: x.description for x in s.config.standards})
             new = choices("standard", std_ids, lng, std_names)
-            return t(lng, "msg_profile_applied"), gr.update(choices=new, value=[]), gr.update(choices=new, value=[]), s
+            return (
+                t(lng, "msg_profile_applied"),
+                gr.update(choices=new, value=[]),
+                gr.update(choices=new, value=[]),
+                interests_rows(services, s, lng),
+                s,
+            )
 
         p_apply.click(
             on_apply,
-            [*prio_inputs, std_table, p_states, p_lang, p_short, p_llm, p_model, session, lang],
-            [p_msg, m_upheld, m_violated, session],
+            [
+                *prio_inputs,
+                std_table,
+                p_states,
+                p_lang,
+                p_short,
+                p_llm,
+                p_model,
+                p_preset,
+                p_interests_on,
+                session,
+                lang,
+            ],
+            [p_msg, m_upheld, m_violated, p_interests, session],
         )
+        p_preset.change(lambda k: preset_interests(k or "graph"), [p_preset], [p_interests_on])
 
         def on_save_states(states: list[str], s: Session, lng: str) -> tuple[str, str, Session]:
             try:
@@ -689,6 +744,139 @@ def build_app(services: Services) -> gr.Blocks:
         p_save_states.click(on_save_states, [p_states, session, lang], [p_msg, card, session])
 
     return demo  # type: ignore[no-any-return]
+
+
+@dataclass
+class _Voice:
+    mic: Any
+    reply_audio: Any
+    keep: Any
+    stop: Any
+    samples: list[tuple[Any, str]]
+
+
+def _voice_panel(lab: Labels, services: Services) -> _Voice:
+    from contextcue.voice.stt import sample_path, samples
+
+    en = "en"
+    voice = services.voice
+    assert voice is not None
+    with gr.Group():
+        _md(lab, "voice_title")
+        if voice.simulated:
+            _md(lab, "voice_simulated", elem_classes=["cc-muted"])
+        lab.add(
+            gr.Markdown(f"{t(en, 'voice_providers')}: `{voice.describe()}`", elem_classes=["cc-muted"]),
+            text=lambda lg: f"{t(lg, 'voice_providers')}: `{voice.describe()}`",
+        )
+        with gr.Row(equal_height=True):
+            mic = lab.add(
+                gr.Audio(sources=["microphone", "upload"], type="filepath", label=t(en, "voice_in"), scale=4),
+                "voice_in",
+            )
+            stop = lab.add(gr.Button(t(en, "voice_stop"), variant="stop", scale=1, min_width=90), value="voice_stop")
+        reply_audio = lab.add(
+            gr.Audio(label=t(en, "voice_out"), type="numpy", autoplay=True, interactive=False, buttons=[]),
+            "voice_out",
+        )
+        with lab.add(gr.Accordion(t(en, "voice_samples"), open=False), "voice_samples"):
+            buttons = []
+            with gr.Row():
+                for smp in samples():
+                    label = f"[{smp.language}] {smp.text}" if smp.text else "[silence]"
+                    buttons.append((gr.Button(label, size="sm"), sample_path(smp)))
+        _md(lab, "voice_privacy", elem_classes=["cc-muted"])
+        keep = lab.add(gr.Checkbox(False, label=t(en, "keep_transcripts")), "keep_transcripts")
+    return _Voice(mic, reply_audio, keep, stop, buttons)
+
+
+def _discard_upload(path: str | None) -> None:
+    """Delete a recording Gradio stored in its upload or cache folder; never touch anything else."""
+    if not path:
+        return
+    from pathlib import Path
+
+    from gradio.utils import get_cache_folder, get_upload_folder
+
+    p = Path(path).resolve()
+    for root in (get_upload_folder(), get_cache_folder()):
+        if p.is_relative_to(Path(root).resolve()):
+            p.unlink(missing_ok=True)
+            with contextlib.suppress(OSError):
+                p.parent.rmdir()  # Gradio puts each upload in its own folder
+            return
+
+
+def _wire_voice(
+    services: Services,
+    v: _Voice,
+    res: _Result,
+    options: list[Any],
+    chatbot: Any,
+    session: Any,
+    lang: Any,
+    results: Callable[[Any, str], tuple[str, str, str, Any]],
+) -> None:
+    from contextcue.voice import AudioClip
+
+    def on_voice(
+        path: str | None,
+        obs: str,
+        declined: list[str],
+        keep: bool,
+        history: list[dict[str, Any]],
+        s: Session | None,
+        lng: str,
+    ) -> tuple[Any, ...]:
+        history = list(history or [])
+        unchanged = (gr.update(),) * 6
+        s = s or new_session(services)  # API clients do not run the page's load event
+        s.keep_transcripts = bool(keep)
+        try:
+            clip = AudioClip.from_file(path) if path else None
+        except Exception:
+            clip = None  # unreadable upload: reported as "no audio"
+        finally:
+            _discard_upload(path)
+        result = voice_chat_turn(services, s, clip, obs or "", declined or [])
+        audio = result.reply_audio.for_gradio() if result.reply_audio else None
+        if not result.ok:
+            gr.Warning(result.reply_text)
+            return (history, *unchanged, s, audio, None)
+        turn = result.turn
+        s.last_chat = turn
+        assert result.transcript is not None
+        heard = f"*({t(lng, 'voice_heard')})* {result.transcript.text}"
+        history += [{"role": "user", "content": heard}, {"role": "assistant", "content": turn.reply}]
+        shown = gr.update(visible=turn.strategy is not None)
+        return (history, *results(turn, lng), shown, "", s, audio, None)
+
+    inputs = [*options, v.keep, chatbot, session, lang]
+    outputs = [
+        chatbot,
+        res.summary,
+        res.explanation,
+        res.trace,
+        res.json,
+        res.feedback,
+        res.message,
+        session,
+        v.reply_audio,
+        v.mic,
+    ]
+    events = [
+        v.mic.stop_recording(on_voice, [v.mic, *inputs], outputs),
+        v.mic.upload(on_voice, [v.mic, *inputs], outputs),
+    ]
+    for button, path in v.samples:
+        events.append(button.click(lambda *a, p=path: on_voice(p, *a), inputs, outputs))
+
+    def on_stop(s: Session | None) -> Any:
+        if s is not None:
+            cancel_voice(services, s)
+        return None  # also silences the reply
+
+    v.stop.click(on_stop, [session], [v.reply_audio], cancels=events)
 
 
 @dataclass
@@ -748,7 +936,13 @@ def _rows(value: Any) -> list[list[Any]]:
     return [list(r) for r in value]
 
 
-def make_services(store: str | None = None, model: str | None = None, offline_demo: bool = False) -> Services:
+def make_services(
+    store: str | None = None,
+    model: str | None = None,
+    offline_demo: bool = False,
+    stt: str = "off",
+    tts: str = "auto",
+) -> Services:
     from contextcue.store import open_store
 
     env = dict(os.environ)
@@ -772,7 +966,12 @@ def make_services(store: str | None = None, model: str | None = None, offline_de
             return llm
 
     default = model or os.environ.get("CONTEXTCUE_GEMINI_MODEL") or DEFAULT_GEMINI_MODEL
-    return Services(engine=engine, llm_factory=factory, default_model=default)
+    voice = None
+    if stt != "off":
+        from contextcue.voice import make_voice
+
+        voice = make_voice(stt, tts)
+    return Services(engine=engine, llm_factory=factory, default_model=default, voice=voice)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -785,10 +984,33 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--offline-demo", action="store_true", help="scripted LLM that only knows the three demo sentences (no key)"
     )
+    parser.add_argument(
+        "--stt",
+        default="auto",
+        choices=["auto", "whisper", "simulated", "off"],
+        help="speech to text: local Whisper, the simulated recogniser of the test clips, or off "
+        "(auto: Whisper when the [voice] extra is installed, else simulated)",
+    )
+    parser.add_argument(
+        "--tts",
+        default="auto",
+        choices=["auto", "say", "espeak", "simulated", "off"],
+        help="text to speech (auto: macOS say, else espeak-ng, else a simulated chime)",
+    )
     args = parser.parse_args(argv)
-    app = build_app(make_services(args.store, args.model, args.offline_demo))
+    stt = args.stt if _voice_installed() else "off"
+    app = build_app(make_services(args.store, args.model, args.offline_demo, stt, args.tts))
     app.launch(server_name=args.host, server_port=args.port, share=args.share, theme=make_theme(), css=CSS)
     return 0
+
+
+def _voice_installed() -> bool:
+    """numpy is the one dependency of :mod:`contextcue.voice`; Gradio brings it."""
+    try:
+        import numpy  # noqa: F401
+    except ImportError:  # pragma: no cover
+        return False
+    return True
 
 
 if __name__ == "__main__":  # pragma: no cover

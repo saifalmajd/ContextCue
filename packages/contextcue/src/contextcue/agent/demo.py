@@ -6,6 +6,7 @@ default a scripted LLM plays the model, so the demo runs anywhere.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -134,19 +135,39 @@ SCENARIOS: list[Scenario] = [
 ]
 
 
+def _words(text: str) -> list[str]:
+    return re.findall(r"\w+", text.lower())
+
+
 def scripted_llm() -> ScriptedLLM:
     """A scripted LLM that answers the three demo scenarios."""
 
-    def find(prompt: str) -> Scenario:
+    def find(prompt: str) -> tuple[Scenario, bool]:
+        """The scenario the prompt is about, and whether the user spoke Italian.
+
+        Exact sentences match first. A transcript from speech recognition may differ
+        in punctuation or a word, so a sentence also matches when nearly all of its
+        words are in the prompt.
+        """
         for scenario in SCENARIOS:
             keys = [scenario.text, scenario.text_it, scenario.extraction.get("reading", ""), scenario.reading_it]
             if any(k and k in prompt for k in keys):
-                return scenario
-        raise KeyError("the scripted LLM only knows the demo scenarios")
+                return scenario, scenario.text_it in prompt
+        words = set(_words(prompt))
+        best: tuple[float, Scenario | None, bool] = (0.0, None, False)
+        for scenario in SCENARIOS:
+            for sentence, italian in ((scenario.text, False), (scenario.text_it, True)):
+                own = _words(sentence)
+                score = sum(w in words for w in own) / len(own)
+                if score > best[0]:
+                    best = (score, scenario, italian)
+        if best[1] is None or best[0] < 0.8:
+            raise KeyError("the scripted LLM only knows the demo scenarios")
+        return best[1], best[2]
 
     def handler(task: str, system: str, prompt: str) -> dict[str, Any]:
-        s = find(prompt)
-        italian = (s.text_it in prompt) if task == "narrate" else ("in Italian" in system)
+        s, spoke_italian = find(prompt)
+        italian = spoke_italian if task == "narrate" else ("in Italian" in system)
         if task == "extract":
             return {**s.extraction, "reading": s.reading_it} if italian else s.extraction
         if task == "select":

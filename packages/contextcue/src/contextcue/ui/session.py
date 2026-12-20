@@ -9,15 +9,29 @@ and the LLM).
 from __future__ import annotations
 
 import json
+import threading
+import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from contextcue.agent import Agent, AgentConfig, AgentTurn, AppraisalFrame, LLMClient, Standard
 from contextcue.engine import Engine
 from contextcue.models import Decision, ExperienceRecorded
 from contextcue.ui.i18n import t
 from contextcue.ui.names import because, name, reason
+
+if TYPE_CHECKING:  # the voice extra is optional
+    from contextcue.voice import AudioClip, Voice, VoiceResult
+
+#: Editable starting points for the robot's active interests. ``None``: the interests stored in the graph.
+#: A preset only changes which of the robot's interests feed the interest pathway, for this session.
+INTEREST_PRESETS: dict[str, list[str] | None] = {
+    "graph": None,
+    "nature": ["interest_gardening", "interest_walking"],
+    "social": ["interest_choir", "interest_family", "interest_music"],
+    "calm_indoors": ["interest_memory_games", "interest_music", "interest_reading"],
+}
 
 #: Values of the effect selector for each goal in the manual tab.
 NO_EFFECT = "none"
@@ -33,7 +47,13 @@ class Services:
     engine: Engine
     llm_factory: Callable[[str | None], LLMClient] | None = None
     default_model: str | None = None
+    voice: Voice | None = None  # speech in and out; None when voice is off
     _llms: dict[str | None, LLMClient] = field(default_factory=dict)
+    _cancels: dict[str, threading.Event] = field(default_factory=dict)
+
+    @property
+    def voice_available(self) -> bool:
+        return self.voice is not None and self.llm_available
 
     @property
     def llm_available(self) -> bool:
@@ -55,10 +75,15 @@ class Session:
     use_llm: bool = True
     model: str | None = None
     states: list[str] | None = None  # None: the states in the graph
+    interests: list[str] | None = None  # None: the interests active in the graph
+    preset: str = "graph"
     last_turn: AgentTurn | None = None  # the one feedback applies to
     last_chat: AgentTurn | None = None  # shown in the conversation tab
     last_manual: tuple[AgentTurn, AgentTurn] | None = None  # shown in the manual tab (turn, baseline)
     experiences: list[ExperienceRecorded] = field(default_factory=list)
+    token: str = field(default_factory=lambda: uuid.uuid4().hex)  # names this session's cancel flag
+    last_from_voice: bool = False  # the last turn came from speech
+    keep_transcripts: bool = False  # save what was said in the Experience; off by default for voice
 
 
 def new_session(services: Services) -> Session:
@@ -83,10 +108,69 @@ def chat_turn(
     """One turn from what the user said. Needs an LLM."""
     obs = [line.strip() for line in observations.splitlines() if line.strip()]
     turn = agent_for(services, session).respond(
-        text, observations=obs, robot_states=session.states, declined_activities=list(declined)
+        text,
+        observations=obs,
+        robot_states=session.states,
+        declined_activities=list(declined),
+        active_interests=session.interests,
     )
     session.last_turn = turn
+    session.last_from_voice = False
     return turn
+
+
+# --------------------------------------------------------------------------- voice
+
+
+def language_code(session: Session) -> str:
+    """ "en" or "it": the hint for speech recognition, from the reply language."""
+    return "it" if session.config.language.lower().startswith("ital") else "en"
+
+
+def voice_chat_turn(
+    services: Services,
+    session: Session,
+    clip: AudioClip | None,
+    observations: str = "",
+    declined: Sequence[str] = (),
+) -> VoiceResult:
+    """One spoken turn: transcribe, then exactly the typed :func:`chat_turn`, then speak the reply.
+
+    Never raises for speech or provider problems: the result's ``status`` says
+    what happened, and ``reply_text`` is what the robot says about it.
+    """
+    from contextcue.agent import LLMUnavailableError
+    from contextcue.voice import voice_turn
+
+    if services.voice is None:
+        raise ValueError("voice is off: start the interface with speech providers")
+    cancel = threading.Event()
+    services._cancels[session.token] = cancel
+    try:
+        result = voice_turn(
+            clip,
+            services.voice.stt,
+            services.voice.tts,
+            lambda text: chat_turn(services, session, text, observations, declined),
+            language=language_code(session),
+            limits=services.voice.limits,
+            cancel=cancel,
+            is_unavailable=lambda err: isinstance(err, LLMUnavailableError),
+        )
+    finally:
+        services._cancels.pop(session.token, None)
+    if result.ok:
+        session.last_from_voice = True
+    return result
+
+
+def cancel_voice(services: Services, session: Session) -> bool:
+    """Stop the session's voice turn at the next stage boundary. True if one was running."""
+    cancel = services._cancels.get(session.token)
+    if cancel is None:
+        return False
+    cancel.set()
+    return True
 
 
 def build_frame(
@@ -140,11 +224,13 @@ def manual_turn(
         "user_emotion": user_emotion or None,
         "robot_states": session.states,
         "declined_activities": list(declined),
+        "active_interests": session.interests,
     }
     agent = agent_for(services, session, with_llm=use_llm)
     turn = agent.decide(ev, frame, **kwargs)
     baseline = agent_for(services, session, with_llm=False).decide(ev, None, **kwargs)
     session.last_turn = turn
+    session.last_from_voice = False
     return turn, baseline
 
 
@@ -154,7 +240,10 @@ def record_feedback(services: Services, session: Session, outcome: str, load: st
         return t(lang, "msg_no_turn")
     if session.last_turn.strategy is None:
         return t(lang, "msg_no_strategy")
-    rec = agent_for(services, session, with_llm=False).feedback(session.last_turn, outcome, load)
+    turn = session.last_turn
+    if session.last_from_voice and not session.keep_transcripts:
+        turn = turn.model_copy(update={"text": None})  # do not store what was said aloud
+    rec = agent_for(services, session, with_llm=False).feedback(turn, outcome, load)
     assert rec is not None
     if not rec.created:
         return t(lang, "msg_already", id=rec.id)
@@ -253,9 +342,42 @@ def robot_card(services: Services, session: Session, lang: str) -> str:
     )
 
 
+def interest_ids() -> list[str]:
+    """Every interest of the robot, active or not (from the seed, like the goals)."""
+    from contextcue.seed import INTERESTS
+
+    return [str(i["id"]) for i in INTERESTS]
+
+
+def preset_interests(preset: str) -> list[str]:
+    """The interests a preset switches on; for ``graph``, the ones active in the graph."""
+    from contextcue.seed import INTERESTS
+
+    if preset not in INTEREST_PRESETS:
+        raise ValueError(f"unknown interest preset {preset!r}; use one of {list(INTEREST_PRESETS)}")
+    chosen = INTEREST_PRESETS[preset]
+    return list(chosen) if chosen is not None else [str(i["id"]) for i in INTERESTS if i["active"]]
+
+
+def apply_interests(session: Session, preset: str, interests: Sequence[str]) -> None:
+    """Set the session's active interests: a preset, possibly edited. The graph is not changed."""
+    unknown = sorted(set(interests) - set(interest_ids()))
+    if unknown:
+        raise ValueError(f"unknown interest {unknown[0]!r}")
+    chosen = sorted(set(interests))
+    session.preset = preset
+    # Unedited graph preset: follow the graph, so writes made elsewhere are seen.
+    session.interests = None if preset == "graph" and chosen == sorted(preset_interests("graph")) else chosen
+
+
 def interests_rows(services: Services, session: Session, lang: str) -> list[list[str]]:
-    hits = services.engine.store.query_interest_pathway(session.config.robot_id)
-    return [[name("interest", h.interest, lang), name("strategy", h.strategy, lang)] for h in hits]
+    from contextcue.seed import INTERESTS
+
+    names = {str(i["id"]): str(i["name"]) for i in INTERESTS}
+    hits = services.engine.store.query_interest_pathway(session.config.robot_id, session.interests)
+    return [
+        [name("interest", h.interest, lang, names.get(h.interest)), name("strategy", h.strategy, lang)] for h in hits
+    ]
 
 
 # --------------------------------------------------------------------------- formatting
