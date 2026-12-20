@@ -405,3 +405,25 @@ def test_the_page_is_told_when_words_leave_the_computer() -> None:
     assert describe(_services())["llm_hosted"] is False
     hosted = ScriptedLLM(lambda *a: {}, name="gemini-3.5-flash-lite")
     assert describe(_services(llm=hosted))["llm_hosted"] is True
+
+
+# --------------------------------------------------------------------------- settings
+
+
+def test_settings_change_the_robot_for_this_call_only(client: Any) -> None:
+    info = client.get("/api/info").json()
+    assert {"low_battery", "available"} <= {s["id"] for s in info["states"]}
+    assert [p["id"] for p in info["presets"]] == ["graph", "nature", "social", "calm_indoors"]
+    assert info["graph_states"] == ["available"]
+    with client.websocket_connect("/ws") as ws:
+        ws.send_text(json.dumps({"type": "settings", "states": ["low_battery"], "preset": "nature"}))
+        reply = _until(ws, "settings")[-1]
+        assert reply == {"type": "settings", "states": ["low_battery"], "preset": "nature"}
+        ws.send_text(json.dumps({"type": "sample", "key": "gardening_en"}))
+        detail = _of(_until(ws, "done"), "robot")[0]["detail"]
+        assert {"suggest_walk", "suggest_gardening"} <= {x["id"] for x in detail["excluded"]}  # low battery holds
+        ws.send_text(json.dumps({"type": "settings", "states": ["no_such_state"], "preset": "nope"}))
+        assert _until(ws, "settings")[-1]["states"] == ["low_battery"]  # unknown values change nothing
+        ws.send_text(json.dumps({"type": "settings", "states": None}))
+        assert _until(ws, "settings")[-1]["states"] == ["available"]  # back to the graph
+    assert client.get("/api/info").json()["graph_states"] == ["available"]  # the graph never changed

@@ -4,7 +4,7 @@ ContextCue is meant for an assistive robot in someone's home, so it keeps as lit
 
 ## What is never done
 
-- **No background recording.** In the Gradio page, audio is recorded only between *Record* and *Stop*. On the call page, the microphone is open only while a conversation is on (from *Start conversation* to *End conversation*, with the browser's microphone indicator lit). A robot adapter's `listen()` records one utterance.
+- **No background recording.** In the Gradio page, audio is recorded only between *Record* and *Stop*. On the call page, the microphone is open only while a conversation is on (from *Start call* to hanging up, and never while muted, with the browser's microphone indicator lit). A robot adapter's `listen()` records one utterance.
 - **No paid or cloud speech service by default.** Recognition (Whisper) and speech (Kokoro, `say`, `espeak-ng`) run on the computer. The simulated providers do not process speech at all. Gemini's voice is used only when started with `--tts gemini`; then the robot's reply text (not the user's voice) goes to Google.
 - **No user data in the repository.** The seed is synthetic. The test clips are synthetic speech of three made-up sentences.
 

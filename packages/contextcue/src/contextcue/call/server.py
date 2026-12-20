@@ -19,6 +19,7 @@ Messages from the browser::
     {"type": "sample", "key": "pill_it"}    a bundled test clip, as if spoken
     {"type": "interrupt"}                   the user talked over the robot
     {"type": "feedback", "outcome": "accepted" | "declined"}
+    {"type": "settings", "states": [...] | null, "preset": "nature"}   this call only; the graph is not changed
 
 Messages to the browser::
 
@@ -52,7 +53,16 @@ from contextcue.agent import AgentTurn, ChatTurn, LLMOutputError, LLMUnavailable
 from contextcue.agent.demo import OutsideScriptError
 from contextcue.agent.steps import CHAT_FALLBACK
 from contextcue.ui.names import name, reason
-from contextcue.ui.session import Services, call_turn, new_session, record_feedback
+from contextcue.ui.session import (
+    INTEREST_PRESETS,
+    Services,
+    apply_interests,
+    call_turn,
+    graph_states,
+    new_session,
+    preset_interests,
+    record_feedback,
+)
 from contextcue.voice import AudioClip, SpeechError, VoiceStatus, is_silent, message
 from contextcue.voice.audio import STT_RATE
 from contextcue.voice.stt import sample_path, samples
@@ -155,6 +165,23 @@ class Call:
         self.cancel = threading.Event()
         self.task = asyncio.create_task(self._turn(clip, text, self.cancel))
 
+    async def settings(self, states: Any, preset: Any) -> None:
+        """The robot's state and interests for this call only (the graph is not changed)."""
+        from contextcue.seed import STATES
+
+        known = {str(st["id"]) for st in STATES}
+        if states is None or (isinstance(states, list) and set(map(str, states)) <= known):
+            self.session.states = None if states is None else sorted(set(map(str, states)))
+        if preset in INTEREST_PRESETS:
+            apply_interests(self.session, preset, preset_interests(preset))
+        await self.send(
+            type="settings",
+            states=self.session.states
+            if self.session.states is not None
+            else graph_states(self.services, self.session),
+            preset=self.session.preset,
+        )
+
     async def feedback(self, outcome: str) -> None:
         load = "positive" if outcome == "accepted" else "neutral"
         note = record_feedback(self.services, self.session, outcome, load, self.language)
@@ -248,7 +275,10 @@ def _static(name: str) -> Any:
 
 
 def describe(services: Services) -> dict[str, Any]:
-    """What the page shows about the providers, so simulated parts are labelled."""
+    """What the page shows about the providers (so simulated parts are labelled), and the settings it offers."""
+    from contextcue.seed import STATES
+    from contextcue.ui.i18n import t
+
     voice = services.voice
     llm = services.llm(services.default_model) if services.llm_available else None
     return {
@@ -261,6 +291,12 @@ def describe(services: Services) -> dict[str, Any]:
         # the user's words leave the computer: the page says so
         "llm_hosted": bool(llm and any(p in llm.name.lower() for p in ("gemini", "groq", "openrouter"))),
         "samples": [{"key": k, "language": s.language, "text": s.text} for k, s in _sample_keys().items() if s.text],
+        "states": [
+            {"id": str(st["id"]), "en": name("state", str(st["id"]), "en"), "it": name("state", str(st["id"]), "it")}
+            for st in STATES
+        ],
+        "graph_states": graph_states(services, new_session(services)),
+        "presets": [{"id": p, "en": t("en", f"preset_{p}"), "it": t("it", f"preset_{p}")} for p in INTEREST_PRESETS],
     }
 
 
@@ -335,6 +371,8 @@ def create_app(services: Services, *, console: bool = True) -> FastAPI:
                     await call.start(clip=AudioClip.from_file(sample_path(_sample_keys()[data["key"]])))
                 elif kind == "interrupt":
                     await call.interrupt()
+                elif kind == "settings":
+                    await call.settings(data.get("states"), data.get("preset"))
                 elif kind == "feedback" and data.get("outcome") in ("accepted", "declined"):
                     await call.feedback(data["outcome"])
         except WebSocketDisconnect:

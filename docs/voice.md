@@ -15,9 +15,9 @@ flowchart LR
 
 ## The call page: a hands-free conversation
 
-`contextcue-call` serves a page for talking with the robot the way you talk to a person: start the conversation once, speak, and the robot answers out loud; talk over it and it stops to listen. Typing is always possible, and the Gradio interface is mounted next to it at `/console` as the operator's view, sharing the engine.
+`contextcue-call` serves a page for talking with the robot the way you talk to a person: start the conversation once, speak, and the robot answers out loud; talk over it and it stops to listen. The screen shows only the voice (a shape that moves and changes colour as the robot listens, thinks and speaks), the call timer, and mute and hang-up buttons. Everything else is under **Settings**: language, captions, typing, test clips, the last reply with what was decided and ruled out, *That helped* / *Not now*, the robot's state and interest preset for this call only (the graph is not changed), and which recogniser, voice and LLM are in use. An *Offline demo* tag marks scripted replies. The Gradio interface is mounted at `/console` as the operator's view, sharing the engine.
 
-<p align="center"><img src="assets/call.png" alt="The call page after a spoken turn: what the user said, the robot's reply, and what it decided and ruled out" width="760"></p>
+<p align="center"><img src="assets/call.png" alt="The call page while the robot speaks: the moving voice, a timer, mute and hang-up buttons, and captions" width="760"></p>
 
 ```mermaid
 sequenceDiagram
@@ -39,7 +39,7 @@ How it behaves:
 - **Turn-taking in the browser.** The page measures the microphone level against the room's noise and starts an utterance after about 80 ms of speech; 0.76 s of quiet ends it. While the robot speaks, the user must be louder and speak for about 200 ms to interrupt, so the robot's own voice (after the browser's echo cancellation) does not cut it off. Headphones make this more reliable.
 - **Streaming speech.** The reply is split into sentences; the first is spoken as soon as it is synthesised, and the rest follow while it plays.
 - **Small talk decides nothing.** A greeting, thanks or "how are you" gets a short, warm reply that suggests nothing, and the engine is not asked (`Agent.converse` returns a `ChatTurn`). Anything about health, feelings, plans, family or a request goes through the engine as before.
-- **Written for speech.** Replies are one or two short sentences in the user's language, with formal but warm "Lei" in Italian, and no ids or technical words; the explanation is shown under *Why this reply*, not spoken. The last six exchanges are passed along so the wording follows on, but they never change the decision (tested). What the user declined stays declined for the rest of the call, so the robot does not propose it again (tested).
+- **Written for speech.** Replies are one or two short sentences in the user's language, with formal but warm "Lei" in Italian, and no ids or technical words; the explanation is shown under *Settings → Last reply*, not spoken. The last six exchanges are passed along so the wording follows on, but they never change the decision (tested). What the user declined stays declined for the rest of the call, so the robot does not propose it again (tested).
 - **Pauses.** If the user pauses mid-sentence and goes on before the robot answers, the page sends both parts together, so the first half is not lost.
 - **Quiet failures.** Silence and short noises are ignored without a word. Every other failure is said out loud with the messages below, and never turns into a guessed decision.
 - **Labels.** The page shows which recogniser, voice and LLM are in use, and marks the offline demo's scripted replies and any simulated provider.

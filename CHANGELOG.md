@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Call page
 - `contextcue-call`: a hands-free voice conversation in the browser. Start it once and talk; the robot answers out loud, sentence by sentence, and stops when you talk over it. Voice activity detection runs in the browser with echo cancellation; utterances go over a WebSocket as PCM in memory, never to disk. Typing and the test clips always work. The Gradio interface is mounted at `/console`.
+- The page shows only the moving voice, a call timer, mute and hang up; captions, typing, test clips, the last decision and feedback, the robot's state and interests for the call, and the providers in use are under Settings.
 - Natural voices: Kokoro, an open neural voice that runs locally (new `[kokoro]` extra, `contextcue-call --download-voice` once), is the default when installed; Gemini's voice is optional (`--tts gemini`, needs a key and sends the reply text to Google).
 - Small talk: `Agent.converse()` answers greetings, thanks and chat with a short reply and no decision (`ChatTurn`); everything else goes through the engine as before. `respond()` is unchanged.
 - Replies are written to be spoken: one or two short sentences, warm, formal "Lei" in Italian, no technical words; the explanation is shown, not spoken. The last exchanges are passed along so the wording follows on; the decision does not depend on them.

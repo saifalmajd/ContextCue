@@ -58,14 +58,14 @@ cd ContextCue
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e "packages/contextcue[ui,llm,voice,kokoro]"
 contextcue-call --download-voice                  # the natural local voice, once (350 MB)
-contextcue-call --store memory --offline-demo     # open http://127.0.0.1:7870/ and press Start conversation
+contextcue-call --store memory --offline-demo     # open http://127.0.0.1:7870/ and press Start call
 ```
 
-Speak, and the robot answers out loud, sentence by sentence; talk over it and it stops to listen. Small talk gets a short, warm reply and decides nothing; a real situation goes through the engine, and *Why this reply* shows what it decided and ruled out. Typing and the bundled test clips work without a microphone. The Gradio console, with every trace, is at `/console`.
+Speak, and the robot answers out loud, sentence by sentence; talk over it and it stops to listen. Small talk gets a short, warm reply and decides nothing; a real situation goes through the engine. The screen shows only the voice, a timer, mute and hang up; everything else is under **Settings**: captions, typing, test clips (no microphone needed), the last reply with what was decided and ruled out, feedback, the robot's state and interests for this call, and which providers are in use. The Gradio console, with every trace, is at `/console`.
 
 `--offline-demo` uses a scripted LLM, labelled on the page: it knows the three demo situations and a few small-talk lines. For an open conversation, set `GEMINI_API_KEY` in your shell and leave the flag out. Whisper downloads its model (about 140 MB) on first use; after the two downloads, nothing goes online. The walkthrough is in [docs/demo.md](docs/demo.md), and how the call works in [docs/voice.md](docs/voice.md).
 
-<p align="center"><img src="docs/assets/call.png" alt="The call page after a spoken turn: what the user said, the robot's reply, and what it decided" width="900"></p>
+<p align="center"><img src="docs/assets/call.png" alt="The call page while the robot speaks: the moving voice, a timer, mute and hang-up buttons, and captions" width="900"></p>
 
 ```mermaid
 flowchart LR
@@ -321,7 +321,7 @@ The numbers below were measured with [`scripts/measure.py`](scripts/measure.py) 
 | HTTP `POST /v1/decide` (Docker), p50 / p95 | 15.5 / 41.03 ms |
 | Constraint sweep: 5,940 contexts (all events × 10 emotions × state sets × declined sets) | **0** hard-constraint violations in the chosen strategy |
 | Determinism | byte-identical decisions across repeated calls, fresh stores, permuted input lists, and Neo4j versus in-memory |
-| Test suite | 386 pytest tests with Neo4j and every extra, 15 TypeScript tests; **92%** line and branch coverage of the `contextcue` package, including the voice and robot code. The Gradio layout file is left out of the total; its logic is tested through `ui/session.py` (see [docs/testing.md](docs/testing.md)) |
+| Test suite | 387 pytest tests with Neo4j and every extra, 15 TypeScript tests; **92%** line and branch coverage of the `contextcue` package, including the voice and robot code. The Gradio layout file is left out of the total; its logic is tested through `ui/session.py` (see [docs/testing.md](docs/testing.md)) |
 
 The paper reports graph queries below 20 ms. Each ContextCue query is well under that; a whole decision issues about ten of them. These are correctness and latency checks on synthetic data. They say nothing about whether the chosen strategies help real people. See the limitations below.
 
