@@ -86,6 +86,15 @@ RETURN i.id AS interest, s.id AS strategy
 ORDER BY strategy, interest
 """
 
+# The same, for the interests given in the context instead of the stored active flag.
+Q_INTEREST_PATHWAY_GIVEN = """
+MATCH (:ContextCue:Robot {id: $robot})-[:HAS_INTEREST]->(i:ContextCue:Interest)
+      -[:TRIGGERS]->(s:ContextCue:CommunicationStrategy)
+WHERE i.id IN $interests
+RETURN i.id AS interest, s.id AS strategy
+ORDER BY strategy, interest
+"""
+
 # (iii) Experience/context-based: strategies accepted in past experiences of the same context.
 Q_EXPERIENCE_PATHWAY = """
 MATCH (:ContextCue:Robot {id: $robot})-[:HAS_EXPERIENCE]->
@@ -287,8 +296,12 @@ class Neo4jStore:
         ]
         return sorted(hits, key=lambda h: (h.via, h.strategy, h.matched))
 
-    def query_interest_pathway(self, robot_id: str) -> list[InterestHit]:
-        return [InterestHit(r["interest"], r["strategy"]) for r in self._read(Q_INTEREST_PATHWAY, robot=robot_id)]
+    def query_interest_pathway(self, robot_id: str, interest_ids: list[str] | None = None) -> list[InterestHit]:
+        if interest_ids is None:
+            rows = self._read(Q_INTEREST_PATHWAY, robot=robot_id)
+        else:
+            rows = self._read(Q_INTEREST_PATHWAY_GIVEN, robot=robot_id, interests=list(interest_ids))
+        return [InterestHit(r["interest"], r["strategy"]) for r in rows]
 
     def query_experience_pathway(self, robot_id: str, context: str) -> list[ExperienceHit]:
         rows = self._read(Q_EXPERIENCE_PATHWAY, robot=robot_id, context=context)

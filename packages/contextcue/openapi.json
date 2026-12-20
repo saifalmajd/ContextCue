@@ -774,6 +774,21 @@
             "title": "Robot States",
             "description": "Active RobotState ids. Omit to use the robot's stored state (IN_STATE)."
           },
+          "active_interests": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Interests",
+            "description": "Interest ids to treat as active for this decision, e.g. from a profile preset. Omit to use the robot's interests as stored (HAS_INTEREST, active flag)."
+          },
           "declined_activities": {
             "items": {
               "$ref": "#/components/schemas/Activity"
@@ -848,6 +863,20 @@
               }
             ],
             "title": "Robot States"
+          },
+          "active_interests": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Interests"
           },
           "declined_activities": {
             "anyOf": [
@@ -1653,6 +1682,16 @@
             "type": "array",
             "title": "Triggering Interests",
             "description": "Active interests that triggered a strategy."
+          },
+          "interest_source": {
+            "type": "string",
+            "enum": [
+              "context",
+              "graph"
+            ],
+            "title": "Interest Source",
+            "description": "Whether the active interests came from the context or the graph.",
+            "default": "graph"
           },
           "declined_activities": {
             "items": {

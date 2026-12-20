@@ -99,13 +99,18 @@ class Context(_Model):
         default=None,
         description="Active RobotState ids. Omit to use the robot's stored state (IN_STATE).",
     )
+    active_interests: list[str] | None = Field(
+        default=None,
+        description="Interest ids to treat as active for this decision, e.g. from a profile preset. "
+        "Omit to use the robot's interests as stored (HAS_INTEREST, active flag).",
+    )
     declined_activities: list[Activity] = Field(
         default_factory=list,
         description="Activities the user has declined in this interaction (right to decline).",
     )
     user_preferences: list[UserPreference] = Field(default_factory=list)
 
-    @field_validator("robot_states")
+    @field_validator("robot_states", "active_interests")
     @classmethod
     def _states(cls, v: list[str] | None) -> list[str] | None:
         return _sorted_unique(v)
@@ -129,6 +134,7 @@ class ContextChanges(_Model):
     user_emotion: str | None = Field(default=None, pattern=_ID)
     robot_emotion: str | None = Field(default=None, pattern=_ID)
     robot_states: list[str] | None = None
+    active_interests: list[str] | None = None
     declined_activities: list[Activity] | None = None
     user_preferences: list[UserPreference] | None = None
 
@@ -241,6 +247,9 @@ class Resolved(_Model):
     active_states: list[str]
     state_source: Literal["context", "graph"]
     triggering_interests: list[str] = Field(description="Active interests that triggered a strategy.")
+    interest_source: Literal["context", "graph"] = Field(
+        default="graph", description="Whether the active interests came from the context or the graph."
+    )
     declined_activities: list[str]
     user_preferences: list[UserPreference]
 

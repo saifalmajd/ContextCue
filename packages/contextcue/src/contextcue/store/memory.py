@@ -146,11 +146,13 @@ class MemoryStore:
                     hits.append(EmotionHit(via, root, matched, hop, s))  # type: ignore[arg-type]
         return sorted(hits, key=lambda h: (h.via, h.strategy, h.matched))
 
-    def query_interest_pathway(self, robot_id: str) -> list[InterestHit]:
+    def query_interest_pathway(self, robot_id: str, interest_ids: list[str] | None = None) -> list[InterestHit]:
         hits: list[InterestHit] = []
         for interest in self._targets("HAS_INTEREST", robot_id):
             p = self._props(interest, "Interest")
-            if p is None or not p.get("active"):
+            if p is None:
+                continue
+            if (interest not in interest_ids) if interest_ids is not None else not p.get("active"):
                 continue
             hits.extend(InterestHit(interest, s) for s in self._targets("TRIGGERS", interest))
         return sorted(hits, key=lambda h: (h.strategy, h.interest))

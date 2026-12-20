@@ -39,6 +39,7 @@ test("the client covers every server route", () => {
 test("Context fields match", () => {
   const fields = Object.keys(schemas.Context.properties).sort();
   assert.deepEqual(fields, [
-    "declined_activities", "event", "robot_emotion", "robot_id", "robot_states", "user_emotion", "user_preferences",
+    "active_interests", "declined_activities", "event", "robot_emotion", "robot_id", "robot_states", "user_emotion",
+    "user_preferences",
   ]);
 });

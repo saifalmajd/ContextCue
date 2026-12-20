@@ -232,6 +232,12 @@ class Engine:
         else:
             states, state_source = list(robot.states), "graph"
 
+        if ctx.active_interests is not None:
+            known = store.existing_ids("Interest", ctx.active_interests)
+            missing = sorted(set(ctx.active_interests) - set(known))
+            if missing:
+                raise UnknownEntityError("Interest", missing[0])
+
         declined = set(ctx.declined_activities)
         if ctx.event.type == DECLINE_EVENT_TYPE and ctx.event.target_activity:
             declined.add(ctx.event.target_activity)
@@ -259,12 +265,13 @@ class Engine:
             active_states=sorted(states),
             state_source=state_source,
             triggering_interests=[],
+            interest_source="graph" if ctx.active_interests is None else "context",
             declined_activities=sorted(declined),
             user_preferences=list(ctx.user_preferences),
         )
         return resolved, robot
 
-    def _pathways(self, resolved: Resolved) -> dict[str, list[PathwayHit]]:
+    def _pathways(self, resolved: Resolved, interests: list[str] | None = None) -> dict[str, list[PathwayHit]]:
         store, robot_id = self.store, resolved.robot.id
         robot_ref = _node("Robot", robot_id)
         out: dict[str, list[PathwayHit]] = {p: [] for p in _PATHWAY_ORDER}
@@ -287,7 +294,7 @@ class Engine:
             out["emotion"].append(PathwayHit(pathway="emotion", via=h.via, strategy=h.strategy, path=path))
 
         # (ii) interest-based
-        for ih in store.query_interest_pathway(robot_id):
+        for ih in store.query_interest_pathway(robot_id, interests):
             i = _node("Interest", ih.interest)
             out["interest"].append(
                 PathwayHit(
@@ -325,7 +332,7 @@ class Engine:
 
     def _run(self, ctx: Context) -> _Run:
         resolved, robot = self._resolve(ctx)
-        hits = self._pathways(resolved)
+        hits = self._pathways(resolved, ctx.active_interests)
         interests = sorted({h.path[0].end.id for h in hits["interest"]})
         resolved = resolved.model_copy(update={"triggering_interests": interests})
 

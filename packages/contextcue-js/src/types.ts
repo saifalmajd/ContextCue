@@ -69,6 +69,8 @@ export interface Context {
   robot_emotion?: string | null;
   /** Active RobotState ids; omit to use the robot's stored state. */
   robot_states?: string[] | null;
+  /** Interest ids to treat as active for this decision (e.g. a preset); omit to use the stored ones. */
+  active_interests?: string[] | null;
   /** Activities the user declined in this interaction (right to decline). */
   declined_activities?: Activity[];
   user_preferences?: UserPreference[];
@@ -145,6 +147,8 @@ export interface Resolved {
   active_states: string[];
   state_source: "context" | "graph";
   triggering_interests: string[];
+  /** Whether the active interests came from the context or the graph. */
+  interest_source?: "context" | "graph";
   declined_activities: string[];
   user_preferences: UserPreference[];
 }
