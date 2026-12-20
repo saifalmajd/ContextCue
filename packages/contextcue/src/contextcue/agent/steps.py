@@ -9,6 +9,10 @@
 3. :func:`narrate` writes the robot's reply and an explanation of the choice,
    grounded in facts taken from the appraisal and the engine's trace.
 
+In a conversation, :func:`extract` may also answer that the user is only making
+small talk (:data:`SMALL_TALK`). Then :func:`chat` writes a short reply that
+suggests nothing, and the engine is not asked: there is no strategy to choose.
+
 Each step has a deterministic fallback, so a bad or missing LLM answer never
 leaves the robot without a decision.
 """
@@ -16,7 +20,7 @@ leaves the robot without a decision.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -82,11 +86,22 @@ def _extract_prompt(cfg: AgentConfig, text: str, observations: list[str]) -> str
     )
 
 
-def _check_extraction(cfg: AgentConfig) -> Callable[[Extraction], list[str]]:
+#: The event type :func:`extract` gives, in a conversation, when the user is only making small talk.
+SMALL_TALK = "none"
+
+_SMALL_TALK_RULE = f"""
+If the user is only greeting, thanking, saying goodbye or making small talk, and nothing has happened that the robot
+should act on, set event_type to "{SMALL_TALK}", leave the other fields out and the appraisal empty, and still write
+'reading'. Anything about the user's health, feelings, plans, family or a request is not small talk."""
+
+
+def _check_extraction(cfg: AgentConfig, allow_small_talk: bool = False) -> Callable[[Extraction], list[str]]:
     goals, standards = set(cfg.goal_priorities), {s.id for s in cfg.standards}
     by_id = {s.id: s for s in cfg.standards}
 
     def check(x: Extraction) -> list[str]:
+        if allow_small_talk and x.event_type == SMALL_TALK:
+            return []
         problems = []
         if x.event_type not in cfg.event_ids:
             problems.append(f"event_type {x.event_type!r} is not one of {cfg.event_ids}")
@@ -108,16 +123,28 @@ def _check_extraction(cfg: AgentConfig) -> Callable[[Extraction], list[str]]:
     return check
 
 
-def extract(llm: LLMClient, cfg: AgentConfig, text: str, observations: list[str], log: CallLog) -> Extraction:
-    """Read the situation from ``text``. Raises :class:`LLMOutputError` if the LLM fails twice."""
+def extract(
+    llm: LLMClient,
+    cfg: AgentConfig,
+    text: str,
+    observations: list[str],
+    log: CallLog,
+    *,
+    allow_small_talk: bool = False,
+) -> Extraction:
+    """Read the situation from ``text``. Raises :class:`LLMOutputError` if the LLM fails twice.
+
+    With ``allow_small_talk``, ``event_type`` may be :data:`SMALL_TALK`.
+    """
+    system = _EXTRACT_SYSTEM.format(robot=cfg.robot_name, language=cfg.language)
     return ask_json(
         llm,
         "extract",
-        _EXTRACT_SYSTEM.format(robot=cfg.robot_name, language=cfg.language),
+        system + (_SMALL_TALK_RULE if allow_small_talk else ""),
         _extract_prompt(cfg, text, observations),
         Extraction,
         log,
-        check=_check_extraction(cfg),
+        check=_check_extraction(cfg, allow_small_talk),
     )
 
 
@@ -295,13 +322,62 @@ def template_explanation(facts: list[str]) -> str:
     return " ".join(facts)
 
 
-_NARRATE_SYSTEM = """You are the voice of {robot}, a warm social robot that assists an older adult at home.
+#: How the robot talks. Replies are spoken aloud, so they are written for the ear.
+SPOKEN_STYLE = """The reply is spoken aloud by a voice, so write it the way a warm native speaker talks to an older
+person they care about: natural and relaxed, one or two short sentences (at most about 30 words), everyday words,
+contractions in English. No lists, brackets, emoji, ids or technical words, and never mention a knowledge graph,
+strategies or rules. Ask at most one question. In Italian, address the user formally with "Lei" (Le, La, Suo), but
+warmly, as a native speaker would with an older person, never stiffly. Do not assume the user's gender: avoid
+gendered words such as "cara" or "caro" unless the user's own words make it clear. Do not repeat a greeting or a
+sentence already said in 'conversation_so_far'."""
+
+_NARRATE_SYSTEM = (
+    """You are the voice of {robot}, a warm social robot that assists an older adult at home.
 Write 'reply' and 'explanation' in the language of 'user_said', so the user is answered in their own language;
 if 'user_said' is empty, write in {language}.
-'reply' is what you say to the user now: short (one to three sentences), kind, simple words, following the chosen
-strategy, never pushing an activity the user declined. 'explanation' tells the user, in the first person and in two
-or three sentences, why you acted this way. Use only the facts given; do not add new ones. Do not assume the user's
-gender: avoid gendered words such as "cara" or "caro" unless the user's own words make it clear."""
+'reply' is what you say to the user now, following the chosen strategy and never pushing an activity the user
+declined. 'explanation' is shown on screen, not spoken: it tells the user, in the first person and in two or three
+sentences, why you acted this way. Use only the facts given; do not add new ones.
+"""
+    + SPOKEN_STYLE
+)
+
+_CHAT_SYSTEM = (
+    """You are {robot}, a warm social robot that keeps an older adult company at home.
+The user is only making small talk: nothing needs acting on. Answer 'user_said' in its language (if it is empty, in
+{language}) the way a kind person would, and do not suggest any activity, reminder, call or help.
+"""
+    + SPOKEN_STYLE
+)
+
+
+class ChatReply(_Model):
+    reply: str = Field(description="What the robot says back.")
+
+
+#: Said when the LLM cannot answer small talk. Neutral, and suggests nothing.
+CHAT_FALLBACK = {"en": "I'm here, I'm listening.", "it": "Sono qui, La ascolto."}
+
+
+def _history(history: Sequence[tuple[str, str]]) -> list[dict[str, str]]:
+    return [{"user": u, "robot": r} for u, r in list(history)[-4:]]
+
+
+def chat(
+    llm: LLMClient,
+    cfg: AgentConfig,
+    text: str,
+    log: CallLog,
+    history: Sequence[tuple[str, str]] = (),
+) -> str:
+    """A short reply to small talk; suggests nothing. Falls back to a neutral sentence."""
+    prompt = json.dumps({"conversation_so_far": _history(history), "user_said": text}, ensure_ascii=False, indent=1)
+    try:
+        return ask_json(
+            llm, "chat", _CHAT_SYSTEM.format(robot=cfg.robot_name, language=cfg.language), prompt, ChatReply, log
+        ).reply
+    except (LLMOutputError, LLMUnavailableError):
+        return CHAT_FALLBACK["it" if cfg.language.lower().startswith("ital") else "en"]
 
 
 def narrate(
@@ -311,6 +387,7 @@ def narrate(
     facts: list[str],
     strategy: Candidate | None,
     log: CallLog,
+    history: Sequence[tuple[str, str]] = (),
 ) -> Narration:
     """Write the reply and the explanation; fall back to templates."""
     fallback = Narration(
@@ -321,6 +398,7 @@ def narrate(
         return fallback
     prompt = json.dumps(
         {
+            "conversation_so_far": _history(history),
             "user_said": text,
             "strategy": strategy.model_dump(include={"id", "kind", "description", "target_activity"})
             if strategy

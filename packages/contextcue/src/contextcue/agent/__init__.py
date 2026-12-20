@@ -44,17 +44,19 @@ from contextcue.agent.llm import (
     ScriptedLLM,
     llm_from_env,
 )
-from contextcue.agent.pipeline import Agent, AgentTurn
-from contextcue.agent.steps import Extraction, Narration, Selection
+from contextcue.agent.pipeline import Agent, AgentTurn, ChatTurn
+from contextcue.agent.steps import SMALL_TALK, Extraction, Narration, Selection
 
 __all__ = [
     "DEFAULT_STANDARDS",
     "OCC_TO_PLUTCHIK",
+    "SMALL_TALK",
     "Agent",
     "AgentConfig",
     "AgentTurn",
     "AppraisalFrame",
     "AppraisalResult",
+    "ChatTurn",
     "Extraction",
     "FallbackLLM",
     "GeminiClient",

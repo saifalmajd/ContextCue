@@ -6,12 +6,16 @@ default a scripted LLM plays the model, so the demo runs anywhere.
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 from typing import Any
 
 from contextcue.agent.llm import ScriptedLLM
 from contextcue.agent.pipeline import AgentTurn
+from contextcue.agent.steps import SMALL_TALK
+
+SMALL_TALK_MARK = f'set event_type to "{SMALL_TALK}"'  # in the extract prompt when small talk is allowed
 
 
 @dataclass(frozen=True)
@@ -139,6 +143,56 @@ def _words(text: str) -> list[str]:
     return re.findall(r"\w+", text.lower())
 
 
+_ITALIAN = {
+    "ciao", "buongiorno", "buonasera", "buonanotte", "salve", "grazie", "come", "sta", "stai", "bene", "arrivederci",
+    "sono", "che", "non", "mi", "va", "piacere", "tutto", "oggi", "lei", "anche", "molto", "allora", "dopo",
+}  # fmt: skip
+
+#: Canned small talk of the scripted demo LLM, by what the user seems to say. Not generated: labelled as scripted.
+SMALL_TALK_REPLIES: list[tuple[set[str], str, str]] = [
+    (
+        {"thanks", "thank", "grazie"},
+        "You're welcome, any time.",
+        "Si figuri, è un piacere.",
+    ),
+    (
+        {"bye", "goodbye", "night", "arrivederci", "buonanotte", "dopo"},
+        "Bye for now. I'm right here whenever you need me.",
+        "A più tardi, allora. Sono qui quando vuole.",
+    ),
+    (
+        {"how", "come"},
+        "I'm well, thanks for asking. And you, how's your day going?",
+        "Sto bene, grazie che me lo chiede. E Lei, come va la giornata?",
+    ),
+    (
+        {"hello", "hi", "hey", "morning", "evening", "ciao", "buongiorno", "buonasera", "salve"},
+        "Hello! It's lovely to hear from you. How are you feeling today?",
+        "Buongiorno! Che piacere sentirLa. Come si sente oggi?",
+    ),
+]
+SMALL_TALK_DEFAULT = ("I'm listening. Tell me more.", "La ascolto. Mi racconti pure.")
+
+
+def small_talk_reply(text: str) -> str:
+    """The scripted reply to small talk, in English or Italian."""
+    words = set(_words(text))
+    italian = len(words & _ITALIAN) > 0 and not words & {"hello", "the", "you", "thanks", "how"}
+    for keys, en, it in SMALL_TALK_REPLIES:
+        if words & keys:
+            return it if italian else en
+    return SMALL_TALK_DEFAULT[1] if italian else SMALL_TALK_DEFAULT[0]
+
+
+def _user_said(prompt: str) -> str:
+    """What the user said, from a narrate or chat prompt (JSON); the whole prompt otherwise."""
+    try:
+        data = json.loads(prompt)
+    except ValueError:
+        return prompt
+    return str(data.get("user_said") or "") if isinstance(data, dict) else prompt
+
+
 def scripted_llm() -> ScriptedLLM:
     """A scripted LLM that answers the three demo scenarios."""
 
@@ -166,7 +220,14 @@ def scripted_llm() -> ScriptedLLM:
         return best[1], best[2]
 
     def handler(task: str, system: str, prompt: str) -> dict[str, Any]:
-        s, spoke_italian = find(prompt)
+        if task == "chat":
+            return {"reply": small_talk_reply(_user_said(prompt))}
+        try:
+            s, spoke_italian = find(_user_said(prompt) if task == "narrate" else prompt)
+        except KeyError:
+            if task == "extract" and SMALL_TALK_MARK in system:
+                return {"event_type": SMALL_TALK, "appraisal": {}, "reading": "The user is making small talk."}
+            raise
         italian = spoke_italian if task == "narrate" else ("in Italian" in system)
         if task == "extract":
             return {**s.extraction, "reading": s.reading_it} if italian else s.extraction

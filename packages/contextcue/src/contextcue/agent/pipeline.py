@@ -9,6 +9,9 @@
 The engine stays the safety layer: it alone decides which strategies are
 feasible, and the LLM only chooses among them. Everything a turn computed,
 including each LLM exchange, is in the returned :class:`AgentTurn`.
+
+In a conversation (:meth:`Agent.converse`), small talk such as a greeting gets a
+:class:`ChatTurn` instead: a short reply that suggests nothing, with no decision.
 """
 
 from __future__ import annotations
@@ -21,7 +24,17 @@ from pydantic import BaseModel, ConfigDict
 from contextcue.agent.appraisal import AppraisalFrame, AppraisalResult, appraise
 from contextcue.agent.config import AgentConfig
 from contextcue.agent.llm import CallLog, LLMCall, LLMClient
-from contextcue.agent.steps import Extraction, Narration, Selection, explanation_facts, extract, narrate, select
+from contextcue.agent.steps import (
+    SMALL_TALK,
+    Extraction,
+    Narration,
+    Selection,
+    chat,
+    explanation_facts,
+    extract,
+    narrate,
+    select,
+)
 from contextcue.engine import Engine
 from contextcue.models import (
     Candidate,
@@ -65,6 +78,19 @@ class AgentTurn(BaseModel):
     exchanges: list[LLMExchange]
 
 
+class ChatTurn(BaseModel):
+    """Small talk: the robot answers, suggests nothing, and the engine is not asked."""
+
+    model_config = ConfigDict(frozen=True)
+
+    text: str
+    reading: str
+    reply: str
+    llm: str | None
+    exchanges: list[LLMExchange]
+    strategy: None = None  # never a strategy: nothing was decided
+
+
 def _exchanges(calls: list[LLMCall]) -> list[LLMExchange]:
     return [
         LLMExchange(task=c.task, attempt=c.attempt, prompt=c.prompt, response=c.response, provider=c.provider)
@@ -97,6 +123,64 @@ class Agent:
             raise ValueError("respond() needs an LLM; use decide() with a structured event and frame instead")
         log = CallLog()
         ext = extract(self.llm, self.config, text, list(observations), log)
+        return self._from_extraction(
+            text,
+            ext,
+            log,
+            robot_states=robot_states,
+            declined_activities=declined_activities,
+            user_preferences=user_preferences,
+            active_interests=active_interests,
+        )
+
+    def converse(
+        self,
+        text: str,
+        *,
+        history: Sequence[tuple[str, str]] = (),
+        observations: Sequence[str] = (),
+        robot_states: list[str] | None = None,
+        declined_activities: Sequence[str] = (),
+        user_preferences: Sequence[UserPreference | Mapping[str, Any]] = (),
+        active_interests: list[str] | None = None,
+    ) -> AgentTurn | ChatTurn:
+        """One turn of a conversation. Like :meth:`respond`, but small talk gets a :class:`ChatTurn`.
+
+        ``history`` is the last exchanges as (user, robot) pairs, so the reply follows on
+        from them. It only shapes the wording: the decision depends on ``text`` alone.
+        """
+        if self.llm is None:
+            raise ValueError("converse() needs an LLM")
+        log = CallLog()
+        ext = extract(self.llm, self.config, text, list(observations), log, allow_small_talk=True)
+        if ext.event_type == SMALL_TALK:
+            reply = chat(self.llm, self.config, text, log, history)
+            return ChatTurn(
+                text=text, reading=ext.reading, reply=reply, llm=self.llm.name, exchanges=_exchanges(log.calls)
+            )
+        return self._from_extraction(
+            text,
+            ext,
+            log,
+            robot_states=robot_states,
+            declined_activities=declined_activities,
+            user_preferences=user_preferences,
+            active_interests=active_interests,
+            history=history,
+        )
+
+    def _from_extraction(
+        self,
+        text: str,
+        ext: Extraction,
+        log: CallLog,
+        *,
+        robot_states: list[str] | None,
+        declined_activities: Sequence[str],
+        user_preferences: Sequence[UserPreference | Mapping[str, Any]],
+        active_interests: list[str] | None,
+        history: Sequence[tuple[str, str]] = (),
+    ) -> AgentTurn:
         declined = sorted({*declined_activities, *ext.declined_activities})
         return self._turn(
             text=text,
@@ -110,6 +194,7 @@ class Agent:
             active_interests=active_interests,
             situation=ext.reading,
             log=log,
+            history=history,
         )
 
     def decide(
@@ -179,6 +264,7 @@ class Agent:
         situation: str,
         log: CallLog,
         active_interests: list[str] | None = None,
+        history: Sequence[tuple[str, str]] = (),
     ) -> AgentTurn:
         cfg = self.config
         appraisal = appraise(frame, cfg.goal_priorities, cfg.standards) if frame is not None else None
@@ -210,7 +296,7 @@ class Agent:
             pool = ([decision.chosen] if decision.chosen else []) + decision.alternatives
             strategy = next(c for c in pool if c.id == selection.strategy)
         facts = explanation_facts(decision, appraisal, selection)
-        narration: Narration = narrate(self.llm, cfg, text, facts, strategy, log)
+        narration: Narration = narrate(self.llm, cfg, text, facts, strategy, log, history)
 
         return AgentTurn(
             text=text,
