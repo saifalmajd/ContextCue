@@ -51,6 +51,7 @@ contextcue = "contextcue.cli:main"
 contextcue-mcp = "contextcue.mcp.server:main"
 contextcue-agent = "contextcue.agent.cli:main"
 contextcue-ui = "contextcue.ui.app:main"
+contextcue-robot = "contextcue.robot.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/Syf-Almjd/ContextCue"
