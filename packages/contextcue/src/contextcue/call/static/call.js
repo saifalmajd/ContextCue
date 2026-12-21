@@ -40,6 +40,9 @@ const TEXT = {
       openrouter: ["OpenRouter", "Models on OpenRouter, with your key."],
       ollama: ["Ollama", "A model running on this computer."],
     },
+    whyThis: "Why this?", answeredIn: (s) => `Answered in ${s} s`, timing: "Timing",
+    timeHear: "Heard you", timeThink: "Thought", timeVoice: "First sentence voiced", timeFirst: "First word after you stopped",
+    micYou: "You", micOn: "Your mic", feeling: (f) => `Mood: ${f}`,
   },
   it: {
     start: "Inizia la chiamata", tapToTalk: "Tocchi per parlare", listening: "In ascolto", hearing: "In ascolto",
@@ -79,8 +82,26 @@ const TEXT = {
       openrouter: ["OpenRouter", "Modelli su OpenRouter, con la Sua chiave."],
       ollama: ["Ollama", "Un modello in esecuzione su questo computer."],
     },
+    whyThis: "Perché?", answeredIn: (s) => `Risposta in ${s} s`, timing: "Tempi",
+    timeHear: "Ascolto", timeThink: "Ragionamento", timeVoice: "Prima frase in voce", timeFirst: "Prima parola dopo di Lei",
+    micYou: "Lei", micOn: "Microfono", feeling: (f) => `Stato d'animo: ${f}`,
   },
 };
+
+// Plutchik's eight families, each with one flat colour; the variants and dyads borrow their first family's.
+const FEEL = {
+  joy: "#c98a0b", trust: "#2f8f5b", fear: "#6d4bc4", surprise: "#14879c",
+  sadness: "#3a64c8", disgust: "#6a8a1f", anger: "#c8452f", anticipation: "#d0702a",
+};
+const FAMILY = {
+  serenity: "joy", ecstasy: "joy", love: "joy", acceptance: "trust", admiration: "trust", submission: "trust",
+  apprehension: "fear", terror: "fear", awe: "fear", distraction: "surprise", amazement: "surprise",
+  disapproval: "surprise", pensiveness: "sadness", grief: "sadness", remorse: "sadness", boredom: "disgust",
+  loathing: "disgust", contempt: "disgust", annoyance: "anger", rage: "anger", aggressiveness: "anger",
+  interest: "anticipation", vigilance: "anticipation", optimism: "anticipation",
+};
+const feelColour = (id) => FEEL[id] || FEEL[FAMILY[id]] || null;
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
 const $ = (id) => document.getElementById(id);
 const state = {
@@ -89,7 +110,11 @@ const state = {
   decode: Promise.resolve(), level: 0, detail: null, vadPausedUntil: 0, pending: null, captions: false,
   started: 0, states: null, preset: "graph", you: "", robot: "", notice: "", tab: "general", saved: "",
   model: localStorage.getItem("contextcue.model"), flags: null,
+  // word-by-word captions: the sentences announced before their audio, and when each one plays
+  queue: [], segments: [], words: 0, shown: -1, mood: null, moodNow: false, timing: null, firstWord: null,
+  turnStart: 0,
 };
+state.captions = localStorage.getItem("contextcue.captions") !== "0";
 const COMPANY = { claude: "Anthropic", anthropic: "Anthropic", gemini: "Google", groq: "Groq", openrouter: "OpenRouter" };
 const t = (key) => TEXT[state.lang][key];
 const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
@@ -117,6 +142,10 @@ function render() {
   $("demo-tag").textContent = t("demo");
   $("demo-tag").hidden = !flags().scripted;
   $("footnote").textContent = t("footnote");
+  $("why-label").textContent = t("whyThis");
+  $("voice").hidden = !state.live;
+  renderMood();
+  renderAfter();
   renderTabs();
   renderSub();
   renderCaption();
@@ -213,6 +242,7 @@ function notice(text) {
   renderSub();
 }
 
+// Aria's words appear as she says them: the rest of the sentence waits in a pale colour.
 function renderCaption() {
   const el = $("caption");
   el.hidden = !state.captions;
@@ -223,7 +253,48 @@ function renderCaption() {
     you.textContent = `“${state.you}”`;
     el.append(you);
   }
-  if (state.robot) el.append(document.createTextNode(state.robot));
+  if (!state.robot) return;
+  const words = state.robot.split(/\s+/);
+  const n = state.shown < 0 ? words.length : Math.min(words.length, state.shown);
+  const said = document.createElement("span");
+  said.className = "said";
+  said.textContent = words.slice(0, n).join(" ");
+  el.append(said);
+  if (n < words.length) {
+    const later = document.createElement("span");
+    later.className = "later";
+    later.textContent = `${n ? " " : ""}${words.slice(n).join(" ")}`;
+    el.append(later);
+  }
+}
+
+function wordsSaid() {
+  if (state.shown < 0) return -1;
+  if (state.replyDone && !state.sources.length && !state.queue.length) return -1;  // finished or stopped: all
+  const now = state.ctx ? state.ctx.currentTime : 0;
+  let n = 0;
+  for (const g of state.segments) {
+    if (now < g.at) break;
+    n = g.start + Math.min(g.n, Math.ceil((g.n * (now - g.at)) / Math.max(0.2, g.dur * 0.92)));
+  }
+  return n;
+}
+
+function renderMood() {
+  const m = state.mood;
+  $("mood").hidden = !m;
+  if (!m) return;
+  $("mood-swatch").style.background = feelColour(m.id) || "var(--orb)";
+  $("mood-label").textContent = t("feeling")(m.label.toLowerCase());
+}
+
+function renderAfter() {
+  const d = state.detail;
+  const why = Boolean(d && d.kind === "decision" && d.strategy);
+  const ms = state.firstWord ?? (state.timing && state.timing.total_ms);
+  $("why-button").hidden = !why;
+  $("latency").textContent = ms ? t("answeredIn")((ms / 1000).toFixed(1)) : "";
+  $("after").hidden = !why && !ms && !state.mood;
 }
 
 function renderInfo() {
@@ -307,6 +378,15 @@ function renderReply() {
       }
       item(t("excluded"), ul);
     }
+  }
+  const tm = state.timing;
+  if (tm) {
+    const sec = (v) => (v == null ? null : `${(v / 1000).toFixed(1)} s`);
+    const parts = [
+      [t("timeHear"), sec(tm.hear_ms)], [t("timeThink"), sec(tm.think_ms)], [t("timeVoice"), sec(tm.voice_ms)],
+      [t("timeFirst"), sec(state.firstWord)],
+    ].filter(([, v]) => v);
+    if (parts.length) item(t("timing"), parts.map(([k, v]) => `${k} ${v}`).join(" · "));
   }
   box.append(dl);
   if (state.saved) {
@@ -409,7 +489,8 @@ function onMessage(ev) {
     if (state.dropping) return;
     const gen = state.gen;
     const data = ev.data;
-    state.decode = state.decode.then(() => schedule(data, gen)).catch(() => {});
+    const sentence = state.queue.shift();  // announced just before this audio
+    state.decode = state.decode.then(() => schedule(data, gen, sentence)).catch(() => {});
     return;
   }
   const msg = JSON.parse(ev.data);
@@ -420,14 +501,24 @@ function onMessage(ev) {
     case "state": setPhase(msg.state); break;
     case "ignored": setPhase(state.live ? "listening" : "idle"); break;
     case "user": state.you = msg.text; state.robot = ""; renderCaption(); break;
-    case "robot":
+    case "robot": {
       state.replyDone = false;
       state.saved = "";
       state.robot = msg.text;
       state.detail = msg.detail;
+      Object.assign(state, { queue: [], segments: [], words: 0, timing: null, firstWord: null });
+      state.shown = state.info && state.info.tts ? 0 : -1;  // with a voice, words appear as they are said
+      const d = msg.detail || {};
+      state.moodNow = Boolean(d.kind === "decision" && d.robot_emotion);
+      if (state.moodNow) state.mood = { id: d.robot_emotion, label: d.robot_emotion_label || d.robot_emotion };
       renderCaption();
       renderReply();
+      renderMood();
+      renderAfter();
       break;
+    }
+    case "sentence": state.queue.push(msg.text); break;
+    case "timing": state.timing = msg; renderAfter(); renderReply(); break;
     case "done":
       state.decode = state.decode.then(() => { state.replyDone = true; maybeBackToListening(); });
       break;
@@ -449,7 +540,7 @@ function onMessage(ev) {
 
 // ------------------------------------------------------------------ playback
 
-async function schedule(data, gen) {
+async function schedule(data, gen, sentence) {
   const ctx = ensureAudio();
   const buf = await ctx.decodeAudioData(data);
   if (gen !== state.gen) return;
@@ -459,6 +550,19 @@ async function schedule(data, gen) {
   const at = Math.max(ctx.currentTime + 0.04, state.playEnd);
   src.start(at);
   state.playEnd = at + buf.duration;
+  if (sentence) {
+    const n = sentence.split(/\s+/).filter(Boolean).length;
+    state.segments.push({ start: state.words, n, at, dur: buf.duration });
+    state.words += n;
+  } else {
+    state.shown = -1;  // audio without its sentence: show all the words
+  }
+  if (state.firstWord === null && state.turnStart) {
+    state.firstWord = Math.round(performance.now() - state.turnStart + (at - ctx.currentTime) * 1000);
+    state.turnStart = 0;
+    renderAfter();
+    renderReply();
+  }
   state.sources.push(src);
   src.addEventListener("ended", () => {
     state.sources = state.sources.filter((s) => s !== src);
@@ -501,6 +605,7 @@ async function playSample(key) {
   state.vadPausedUntil = performance.now() + (buf.duration + 0.4) * 1000;  // do not hear the clip as speech
   state.dropping = false;
   state.pending = null;
+  state.turnStart = performance.now() + (buf.duration + 0.05) * 1000;  // from the end of the clip
   send({ type: "sample", key });
   setPhase("thinking");
 }
@@ -513,6 +618,7 @@ function typed(text) {
   state.you = text;
   state.robot = "";
   renderCaption();
+  state.turnStart = performance.now();
   send({ type: "text", text });
   setPhase("thinking");
 }
@@ -551,13 +657,35 @@ async function startCall() {
   Object.assign(vad, { speaking: false, above: 0, below: 0, pre: [], buf: [], block: [], blockLen: 0 });
   connect();
   render();
+  tone(true);
   setPhase(state.sources.length ? "speaking" : "listening");
 }
 
+// Two soft notes: rising when the call starts, falling when it ends. Not sent to the rings.
+function tone(up) {
+  const ctx = state.ctx;
+  if (!ctx) return;
+  const notes = up ? [523.25, 783.99] : [659.25, 440];
+  notes.forEach((f, i) => {
+    const o = ctx.createOscillator();
+    const gn = ctx.createGain();
+    const at = ctx.currentTime + 0.02 + i * 0.13;
+    o.type = "sine";
+    o.frequency.value = f;
+    gn.gain.setValueAtTime(0, at);
+    gn.gain.linearRampToValueAtTime(0.06, at + 0.02);
+    gn.gain.exponentialRampToValueAtTime(0.0001, at + 0.28);
+    o.connect(gn).connect(ctx.destination);
+    o.start(at);
+    o.stop(at + 0.3);
+  });
+}
+
 function endCall() {
+  if (state.live) tone(false);
   if (state.stream) for (const tr of state.stream.getTracks()) tr.stop();
   if (state.node) state.node.disconnect();
-  Object.assign(state, { stream: null, node: null, live: false, muted: false, pending: null });
+  Object.assign(state, { stream: null, node: null, live: false, muted: false, pending: null, mood: null });
   if (["speaking", "thinking"].includes(state.phase)) interrupt();
   vad.speaking = false;
   render();
@@ -580,8 +708,17 @@ function onSamples(frame) {
   let o = 0;
   for (const f of vad.block) { block.set(f, o); o += f.length; }
   vad.block = []; vad.blockLen = 0;
+  const r = state.muted ? 0 : rms(block);
+  wave.acc = Math.max(wave.acc, r);
+  if (++wave.count >= 3) {  // one bar every 60 ms
+    wave.hist.push(wave.acc);
+    if (wave.hist.length > 96) wave.hist.shift();
+    wave.acc = 0; wave.count = 0;
+  }
   if (!state.muted) onBlock(block);
 }
+
+const wave = { hist: [], acc: 0, count: 0 };
 
 function rms(a) { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * a[i]; return Math.sqrt(s / a.length); }
 
@@ -639,6 +776,7 @@ function endUtterance() {
     pcm = joined;
   }
   state.pending = pcm;
+  state.turnStart = performance.now();
   send(pcm.buffer);
   setPhase("thinking");
 }
@@ -659,12 +797,16 @@ function toPcm16k(input, rate) {
 
 const orb = $("orb");
 const g = orb.getContext("2d");
-const look = { amp: 0.004, speed: 1, scale: 1, energy: 0, ring: 0, shade: 0 };
-// Rings leave the circle while Aria talks, grow, and fade away. Each: [birth time, strength].
+const look = { amp: 0.004, speed: 1, scale: 1, energy: 0, ring: 0, shade: 0, think: 0, peak: 0 };
+// Rings leave the circle while Aria talks, grow, and fade away; a louder syllable sends a stronger one.
+// While you talk, rings come in from outside and sink into the circle. Each: [birth time, strength].
 const rings = [];
+const inRings = [];
 let lastRing = 0;
-const RING_LIFE = 2400;  // ms
-const RING_EVERY = 520;  // ms between rings at full voice
+let lastIn = 0;
+const RING_LIFE = 2600;  // ms
+const RING_EVERY = 640;  // ms between rings on a steady voice
+const IN_LIFE = 1250;
 const outBuf = new Uint8Array(256);
 const WAVES = [[2, 0.9, 1.0], [3, 0.6, -1.3], [5, 0.35, 1.7], [7, 0.18, -2.3]];  // [lobes, weight, speed]
 const INK = [51, 51, 54];
@@ -725,6 +867,7 @@ function draw(now) {
   look.scale += ((target[2] + breath + look.energy * 0.05) - look.scale) * 0.14;
   look.ring += ((phase === "hearing" && !muted ? 0.35 + look.energy : 0) - look.ring) * 0.1;
   look.shade += ((muted ? 1 : 0) - look.shade) * 0.1;
+  look.think += ((phase === "thinking" ? 1 : 0) - look.think) * 0.08;
   if (!reduce) clock += dt * look.speed;
 
   fitCanvas();
@@ -736,20 +879,60 @@ function draw(now) {
   g.clearRect(0, 0, size, size);
   g.fillStyle = `rgb(${R}, ${G}, ${B})`;
   g.strokeStyle = `rgb(${R}, ${G}, ${B})`;
+  const ringRGB = state.moodNow && state.mood && feelColour(state.mood.id) ? rgb(feelColour(state.mood.id)) : [R, G, B];
   const talking = phase === "speaking" && !reduce;
-  if (talking && look.energy > 0.04 && now - lastRing > RING_EVERY / Math.min(1.6, 0.6 + look.energy)) {
-    rings.push([now, Math.min(1, 0.45 + look.energy)]);
-    lastRing = now;
+  if (talking) {
+    // a syllable louder than the recent voice: a ring at once; otherwise one every RING_EVERY
+    const onset = out > 0.02 && out > look.peak * 1.35 && now - lastRing > 180;
+    if (onset || (look.energy > 0.04 && now - lastRing > RING_EVERY)) {
+      rings.push([now, Math.min(1, (onset ? 0.6 : 0.4) + out * 5)]);
+      lastRing = now;
+    }
   }
+  look.peak += (out - look.peak) * 0.08;
+  g.lineCap = "round";
+  g.strokeStyle = `rgb(${ringRGB.join(", ")})`;
   for (let i = rings.length - 1; i >= 0; i--) {
     const [born, strength] = rings[i];
     const age = (now - born) / RING_LIFE;
     if (age >= 1) { rings.splice(i, 1); continue; }
-    const ease = 1 - (1 - age) * (1 - age);  // fast out, slow at the end
-    g.globalAlpha = 0.32 * strength * (1 - age) * (1 - age);
-    g.lineWidth = Math.max(1, size * 0.0035 * (1 - age * 0.6));
+    const ease = 1 - Math.pow(1 - age, 3);  // fast out, slow at the end
+    g.globalAlpha = 0.62 * strength * Math.pow(1 - age, 1.6);
+    g.lineWidth = size * (0.012 * (1 - age) + 0.0025);
     g.beginPath();
-    g.arc(c, c, base * (1.04 + 0.95 * ease), 0, Math.PI * 2);
+    g.arc(c, c, base * (1.03 + 0.92 * ease), 0, Math.PI * 2);
+    g.stroke();
+  }
+  // you are speaking: rings come in from outside and sink into the circle
+  const hearing = phase === "hearing" && !muted && !reduce;
+  if (hearing && mic > 0.01 && now - lastIn > 330 / (0.6 + look.energy)) {
+    inRings.push([now, Math.min(1, 0.45 + look.energy)]);
+    lastIn = now;
+  }
+  g.strokeStyle = `rgb(${R}, ${G}, ${B})`;
+  for (let i = inRings.length - 1; i >= 0; i--) {
+    const [born, strength] = inRings[i];
+    const age = (now - born) / IN_LIFE;
+    if (age >= 1) { inRings.splice(i, 1); continue; }
+    const ease = age * age;  // slow at first, then quickly into the circle
+    g.globalAlpha = 0.5 * strength * Math.sin(Math.PI * age);
+    g.lineWidth = size * (0.003 + 0.007 * age);
+    g.beginPath();
+    g.arc(c, c, r * (1.85 - 0.8 * ease), 0, Math.PI * 2);
+    g.stroke();
+  }
+  // thinking: two arcs orbit the circle
+  if (look.think > 0.01) {
+    const turn = reduce ? 0 : now / 1000 * 2.4;
+    const orbit = base * 1.22;
+    g.lineWidth = size * 0.007;
+    g.globalAlpha = 0.55 * look.think;
+    g.beginPath();
+    g.arc(c, c, orbit, turn, turn + 1.15);
+    g.stroke();
+    g.globalAlpha = 0.22 * look.think;
+    g.beginPath();
+    g.arc(c, c, orbit, turn + Math.PI, turn + Math.PI + 0.5);
     g.stroke();
   }
   if (look.ring > 0.01 && !reduce) {  // you are being heard: a faint halo of the same colour
@@ -758,12 +941,45 @@ function draw(now) {
   }
   g.globalAlpha = 1;
   blob(c, c, r, reduce ? 0 : look.amp, clock);
+  drawWave(muted);
+  const n = wordsSaid();
+  if (n !== state.shown) { state.shown = n; renderCaption(); }
 
   if (state.live) {
     const s = Math.floor((now - state.started) / 1000);
     $("timer").textContent = `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
   }
   requestAnimationFrame(draw);
+}
+
+// Your voice as you speak: bars that scroll from right to left, dark while you are heard.
+const waveCanvas = $("wave");
+const wg = waveCanvas.getContext("2d");
+let waveLabel = "";
+function drawWave(muted) {
+  if (!state.live) return;
+  const ratio = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.round((waveCanvas.getBoundingClientRect().width || 150) * ratio);
+  const h = Math.round((waveCanvas.getBoundingClientRect().height || 26) * ratio);
+  if (waveCanvas.width !== w || waveCanvas.height !== h) { waveCanvas.width = w; waveCanvas.height = h; }
+  const heard = state.phase === "hearing" && !muted;
+  wg.clearRect(0, 0, w, h);
+  wg.fillStyle = heard ? "#18181b" : (muted ? "#d4d4d8" : "#9a9aa0");
+  const bar = 3 * ratio;
+  const gap = 2 * ratio;
+  const count = Math.floor((w + gap) / (bar + gap));
+  const hist = wave.hist.slice(-count);
+  for (let i = 0; i < count; i++) {
+    const v = hist[i - (count - hist.length)] || 0;
+    const bh = Math.max(bar, Math.min(h, h * Math.pow(Math.min(1, v * 14), 0.7)));
+    const x = i * (bar + gap);
+    wg.beginPath();
+    wg.roundRect(x, (h - bh) / 2, bar, bh, bar / 2);
+    wg.fill();
+  }
+  const label = muted ? t("muted") : (heard ? t("micYou") : t("micOn"));
+  if (label !== waveLabel) { waveLabel = label; $("voice-label").textContent = label; }
+  $("voice").classList.toggle("on", heard);
 }
 
 // ------------------------------------------------------------------ settings drawer
@@ -798,7 +1014,12 @@ $("scrim").addEventListener("click", closeSettings);
 for (const b of document.querySelectorAll("#tabs button")) {
   b.addEventListener("click", () => { state.tab = b.dataset.tab; renderTabs(); });
 }
-$("captions-toggle").addEventListener("change", (e) => { state.captions = e.target.checked; renderCaption(); });
+$("captions-toggle").addEventListener("change", (e) => {
+  state.captions = e.target.checked;
+  localStorage.setItem("contextcue.captions", state.captions ? "1" : "0");
+  renderCaption();
+});
+$("why-button").addEventListener("click", () => openSettings("reply"));
 $("type-form").addEventListener("submit", (e) => {
   e.preventDefault();
   const text = $("type-input").value.trim();
@@ -817,6 +1038,12 @@ for (const b of document.querySelectorAll("#lang-switch button")) {
   });
 }
 document.addEventListener("keydown", (e) => {
+  const typing = e.target instanceof HTMLElement && ["INPUT", "TEXTAREA", "BUTTON", "A"].includes(e.target.tagName);
+  if (e.code === "Space" && state.live && $("settings").hidden && !typing) {  // space mutes and unmutes
+    e.preventDefault();
+    toggleMute();
+    return;
+  }
   if (e.key !== "Escape") return;
   if (!$("settings").hidden) closeSettings();
   else if (["speaking", "thinking"].includes(state.phase)) { interrupt(); setPhase(state.live ? "listening" : "idle"); }

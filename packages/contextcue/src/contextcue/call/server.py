@@ -27,6 +27,8 @@ Messages to the browser::
     {"type": "ignored", "reason": "silence" | "empty"}   nothing to answer; keep listening
     {"type": "user", "text", "language"}                 what was heard
     {"type": "robot", "text", "language", "detail"}      the reply, and what was decided
+    {"type": "sentence", "index", "text"}                the sentence whose audio comes next (for captions)
+    {"type": "timing", "hear_ms", "think_ms", "voice_ms", "total_ms"}   how long the turn took, at its first audio
     binary                                               one sentence of the reply, WAV
     {"type": "done"}                                     the reply is complete
     {"type": "notice", "text"}                           e.g. feedback saved
@@ -41,6 +43,7 @@ import json
 import logging
 import re
 import threading
+import time
 from collections.abc import Sequence
 from importlib import resources
 from typing import Any
@@ -130,9 +133,35 @@ def turn_detail(turn: AgentTurn | ChatTurn, language: str = "en") -> dict[str, A
         "description": name("strategy", turn.strategy.id, language, turn.strategy.name) if turn.strategy else None,
         "chosen_by": turn.selection.chosen_by if turn.selection else None,
         "robot_emotion": emotion.id if emotion else None,
+        "robot_emotion_label": name("emotion", emotion.id, language) if emotion else None,
         "excluded": excluded,
         "explanation": turn.explanation,
     }
+
+
+class Timing:
+    """How long the parts of one turn took: hearing, thinking, and the first sentence of the voice."""
+
+    def __init__(self) -> None:
+        self.start = time.perf_counter()
+        self.marks: dict[str, float] = {}
+
+    def mark(self, step: str) -> None:
+        self.marks[step] = time.perf_counter()
+
+    def report(self) -> dict[str, int | None]:
+        def ms(a: float | None, b: float | None) -> int | None:
+            return None if a is None or b is None else round((b - a) * 1000)
+
+        hear = self.marks.get("hear")
+        think = self.marks.get("think")
+        voice = self.marks.get("voice")
+        return {
+            "hear_ms": ms(self.start, hear),
+            "think_ms": ms(hear or self.start, think),
+            "voice_ms": ms(think, voice),
+            "total_ms": ms(self.start, voice or think),
+        }
 
 
 class Call:
@@ -178,6 +207,7 @@ class Call:
         if isinstance(model, str) and allowed(model):  # only what /api/info offers: never a key, never a path
             self.session.model = model
             self.session.use_llm = True
+            self.services.llm(model)  # built now, so a model that starts processes ahead of time has them ready
         await self.send(
             type="settings",
             states=self.session.states
@@ -198,6 +228,7 @@ class Call:
         voice = self.services.voice
         limits = voice.limits if voice else None
         language = self.language
+        clock = Timing()
         try:
             if clip is not None:
                 if voice is None or limits is None:
@@ -212,6 +243,7 @@ class Call:
                 await self.send(type="state", state="thinking")
                 heard = await asyncio.wait_for(asyncio.to_thread(voice.stt.transcribe, clip, None), limits.transcribe)
                 text = heard.text.strip()
+                clock.mark("hear")
                 if heard.language in LANGUAGES:
                     language = heard.language
                 if not text:
@@ -228,12 +260,13 @@ class Call:
                 ),
                 respond_limit,
             )
+            clock.mark("think")
             if isinstance(turn, AgentTurn):
                 self.declined.update(turn.context.declined_activities)
             reply = turn.reply.strip() or CHAT_FALLBACK[language]
             self.history = [*self.history, (text, reply)][-HISTORY:]
             await self.send(type="robot", text=reply, language=language, detail=turn_detail(turn, self.language))
-            await self._speak(reply, language, cancel)
+            await self._speak(reply, language, cancel, clock)
         except asyncio.CancelledError:
             raise
         except TimeoutError:
@@ -253,12 +286,12 @@ class Call:
         await self.send(type="robot", text=text, language=language, detail={"kind": "status", "status": status.value})
         await self._speak(text, language, cancel)
 
-    async def _speak(self, text: str, language: str, cancel: threading.Event) -> None:
+    async def _speak(self, text: str, language: str, cancel: threading.Event, clock: Timing | None = None) -> None:
         voice = self.services.voice
         tts = voice.tts if voice else None
         limit = voice.limits.synthesize if voice else 20.0
         if tts is not None:
-            for sentence in split_sentences(text):
+            for index, sentence in enumerate(split_sentences(text)):
                 if cancel.is_set():
                     return
                 try:
@@ -268,7 +301,13 @@ class Call:
                     break
                 if cancel.is_set():
                     return
+                await self.send(type="sentence", index=index, text=sentence)
                 await self.ws.send_bytes(audio.to_wav_bytes())
+                if index == 0 and clock is not None:
+                    clock.mark("voice")
+                    await self.send(type="timing", **clock.report())
+        if tts is None and clock is not None:
+            await self.send(type="timing", **clock.report())
         await self.send(type="done")
 
 

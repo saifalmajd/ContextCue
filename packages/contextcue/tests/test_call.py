@@ -449,3 +449,29 @@ def test_a_call_can_switch_its_model_to_one_the_page_offers(client: Any, monkeyp
         assert (reply["model"], reply["llm_scripted"], reply["llm_hosted"]) == ("demo", True, False)
         ws.send_text(json.dumps({"type": "sample", "key": "pill_en"}))
         assert _of(_until(ws, "done"), "robot")[0]["detail"]["kind"] == "decision"  # the demo answers again
+
+
+def test_each_sentence_is_named_before_its_audio_and_the_turn_is_timed(client: Any) -> None:
+    with client.websocket_connect("/ws") as ws:
+        ws.send_text(json.dumps({"type": "hello", "language": "it"}))
+        ws.send_text(json.dumps({"type": "text", "text": "Buongiorno, come sta?"}))
+        out = _until(ws, "done")
+    robot = _of(out, "robot")[0]
+    sentences = _of(out, "sentence")
+    assert [s["index"] for s in sentences] == [0, 1]
+    assert " ".join(s["text"] for s in sentences) == robot["text"]
+    for s in sentences:  # the audio for a sentence follows its text
+        assert isinstance(out[out.index(s) + 1], tuple)
+    timing = _of(out, "timing")
+    assert len(timing) == 1 and out.index(timing[0]) > out.index(sentences[0]) + 1
+    assert timing[0]["hear_ms"] is None  # typed: nothing to hear
+    assert all(isinstance(timing[0][k], int) for k in ("think_ms", "voice_ms", "total_ms"))
+
+
+def test_a_decision_names_the_robots_feeling_in_the_page_language(client: Any) -> None:
+    with client.websocket_connect("/ws") as ws:
+        ws.send_text(json.dumps({"type": "hello", "language": "it"}))
+        ws.send_text(json.dumps({"type": "sample", "key": "pill_it"}))
+        detail = _of(_until(ws, "done"), "robot")[0]["detail"]
+    assert detail["kind"] == "decision" and detail["robot_emotion"]
+    assert detail["robot_emotion_label"] and detail["robot_emotion_label"] != "-"

@@ -48,7 +48,7 @@ svg.solid { fill: currentColor; stroke: none; }
 
 /* ---------------------------------------------------------------- the stage */
 .stage {
-  display: grid; grid-template-rows: auto 1fr auto auto; justify-items: center;
+  display: grid; grid-template-rows: auto 1fr auto auto auto; justify-items: center;
   padding: 0 24px; min-height: 0;
 }
 .head { text-align: center; }
@@ -58,21 +58,53 @@ svg.solid { fill: currentColor; stroke: none; }
   letter-spacing: 0.06em; min-height: 1.4em; visibility: hidden;
 }
 body.live .timer { visibility: visible; }
+/* the circle takes the room left between the title and the captions, up to 470 px */
 .orb {
-  align-self: center; border: 0; background: transparent; padding: 0; border-radius: 50%; line-height: 0;
+  align-self: stretch; min-height: 0; display: grid; place-items: center; border: 0; background: transparent;
+  padding: 0; line-height: 0; border-radius: 50%;
 }
-#orb { width: min(470px, calc(100vw - 48px), 56vh); height: min(470px, calc(100vw - 48px), 56vh); margin: -40px 0; }
+#orb {
+  height: min(100%, 470px, calc(100vw - 48px)); aspect-ratio: 1 / 1; width: auto; min-height: 160px;
+}
 .sub { margin: 0; color: var(--soft); font-size: 15px; min-height: 1.5em; text-align: center; }
 .caption {
-  max-width: 560px; margin: 10px 0 0; text-align: center; font-size: 17px; line-height: 1.5;
-  min-height: 3em;
+  max-width: 560px; margin: 8px 0 0; text-align: center; font-size: 17px; line-height: 1.5;
+  min-height: 3em; max-height: 7.6em; overflow: hidden;
 }
 .caption .you { display: block; color: var(--faint); font-size: 14px; margin-bottom: 4px; }
+.caption .later { color: #c4c4c9; transition: color 160ms; }
+.caption .said { color: var(--ink); }
+
+/* how Aria feels about this turn: a dot of flat colour and a word */
+.mood { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--soft); }
+.swatch { width: 8px; height: 8px; border-radius: 999px; background: var(--orb); transition: background 600ms; }
+
+/* after a decision: why, and how quickly */
+.after { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px;
+  min-height: 32px; animation: fade 300ms ease; }
+.why {
+  display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); background: var(--bg);
+  border-radius: 999px; padding: 5px 8px 5px 13px; font-size: 13.5px; transition: border-color 140ms, background 140ms;
+}
+.why:hover { border-color: var(--ink); }
+.why svg { width: 15px; height: 15px; }
+.latency { font-size: 12.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+
+/* your voice, as you speak */
+.voice {
+  display: inline-flex; align-items: center; gap: 10px; height: 40px; padding: 0 16px 0 13px;
+  border: 1px solid var(--line); border-radius: 999px; color: var(--faint); transition: color 200ms, border-color 200ms;
+  animation: fade 300ms ease;
+}
+.voice.on { color: var(--ink); border-color: #c9c9ce; }
+.voice svg { width: 16px; height: 16px; }
+#wave { width: 150px; height: 26px; }
+.voice-label { min-width: 62px; font-size: 12.5px; color: var(--soft); }
 
 /* ---------------------------------------------------------------- the dock */
 .dock {
-  display: flex; flex-direction: column; align-items: center; gap: 18px;
-  padding: 20px 24px max(26px, env(safe-area-inset-bottom));
+  display: flex; flex-direction: column; align-items: center; gap: 14px;
+  padding: 14px 24px max(22px, env(safe-area-inset-bottom));
 }
 .controls {
   display: flex; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--bg);
@@ -216,8 +248,21 @@ body.live .timer { visibility: visible; }
   .control { min-width: 0; flex: 1; padding: 0 18px; height: 58px; font-size: 16px; }
   .controls { width: 100%; max-width: 360px; }
   .footnote { font-size: 13px; }
+  .dock { gap: 14px; }
+  #wave { width: 120px; }
+  .caption { font-size: 16px; }
   .sheet { top: auto; left: 0; right: 0; bottom: 0; width: 100%; height: 88dvh; border-radius: 18px 18px 0 0;
     animation-name: rise; }
+}
+/* short screens: your own words stay in Settings → Reply, so Aria's reply and the circle keep their room */
+@media (max-height: 700px) {
+  .bar { padding-top: 12px; padding-bottom: 6px; }
+  .title { font-size: 26px; }
+  .timer { margin-top: 2px; }
+  .caption .you { display: none; }
+  .caption { min-height: 0; font-size: 15.5px; }
+  #orb { min-height: 120px; }
+  .dock { gap: 10px; padding-top: 8px; }
 }
 @keyframes rise { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {

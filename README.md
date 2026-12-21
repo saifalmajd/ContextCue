@@ -65,7 +65,7 @@ Speak, and the robot answers out loud, sentence by sentence; talk over it and it
 
 `--offline-demo` uses a scripted LLM, labelled on the page: it knows the three demo situations and a few small-talk lines. For an open conversation, pick a real model in **Settings → Model**, or at start: `--llm claude --model sonnet` uses your Claude Code login, and `--llm anthropic`, `gemini`, `groq`, `openrouter` or `ollama` use a key or a local model ([choosing the model](docs/voice.md#choosing-the-language-model)). Whisper downloads its model (about 140 MB) on first use; after the two downloads, nothing goes online. The walkthrough is in [docs/demo.md](docs/demo.md), and how the call works in [docs/voice.md](docs/voice.md).
 
-<p align="center"><img src="docs/assets/call.png" alt="The call page while the robot speaks: the moving circle, a timer, Mute and End call, and captions" width="900"></p>
+<p align="center"><img src="docs/assets/call.png" alt="The call page while the robot speaks: rings in the colour of its emotion, its words appearing as it says them, its mood, Why this?, the answer time, and the microphone pill" width="900"></p>
 
 ```mermaid
 flowchart LR
@@ -321,7 +321,7 @@ The numbers below were measured with [`scripts/measure.py`](scripts/measure.py) 
 | HTTP `POST /v1/decide` (Docker), p50 / p95 | 15.5 / 41.03 ms |
 | Constraint sweep: 5,940 contexts (all events × 10 emotions × state sets × declined sets) | **0** hard-constraint violations in the chosen strategy |
 | Determinism | byte-identical decisions across repeated calls, fresh stores, permuted input lists, and Neo4j versus in-memory |
-| Test suite | 407 pytest tests with Neo4j and every extra, 15 TypeScript tests; **92%** line and branch coverage of the `contextcue` package, including the voice and robot code. The Gradio layout file is left out of the total; its logic is tested through `ui/session.py` (see [docs/testing.md](docs/testing.md)) |
+| Test suite | 420 pytest tests with Neo4j and every extra, 15 TypeScript tests; **92%** line and branch coverage of the `contextcue` package, including the voice and robot code. The Gradio layout file is left out of the total; its logic is tested through `ui/session.py` (see [docs/testing.md](docs/testing.md)) |
 
 The paper reports graph queries below 20 ms. Each ContextCue query is well under that; a whole decision issues about ten of them. These are correctness and latency checks on synthetic data. They say nothing about whether the chosen strategies help real people. See the limitations below.
 
