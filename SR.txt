@@ -1,0 +1,37 @@
+ContextCue is built through all five milestones and committed locally in 14 commits. Nothing has been pushed or published, so that step is waiting for your approval.
+
+I treated your "do the plan and implement it" as approval of the plan. So I wrote PLAN.md first, then built milestone by milestone instead of stopping after each one. I checked out every commit on its own and confirmed its tests pass, so the history can be reviewed step by step.
+
+**What was checked**
+- **Tests:** 214 Python tests pass, including the ones against a real Neo4j, and 15 TypeScript tests pass. Coverage is 96.4%. Lint and strict type checks are clean.
+- **Determinism:** the same input gives byte-identical decisions, and the Neo4j and in-memory backends give identical answers.
+- **Five-minute quickstart:** I followed the README from a fresh clone. Docker started Neo4j and the server, seeded the graph, ran the demo and answered an HTTP request, in 82 seconds.
+- **Not yet run:** the GitHub CI workflows. They only run once the repository exists on GitHub; I only checked that the files are valid.
+
+**The three demo scenarios**
+
+| Scenario | Robot's choice | Why |
+|---|---|---|
+| User is sad and asks for help | `guide_step_by_step` | It serves both the autonomy and well-being goals |
+| User declines gardening | `acknowledge_choice` | Gardening is blocked by the right to decline. Insisting is blocked because it is a maladaptive strategy |
+| User is bored, battery is low | `suggest_memory_game` | The walk and gardening are blocked by the battery state. With a full battery the robot would suggest the walk, and the demo's "what if" shows this |
+
+**Measured results** (seeded graph, Neo4j in Docker, Apple M1 Max)
+- Each of the three graph queries takes about 2 ms. The paper reports under 20 ms.
+- A whole decision takes 15–22 ms, because it runs about ten small queries.
+- A sweep over 5,940 contexts found no chosen strategy that broke a hard rule.
+
+**Decisions I made where the sources were unclear** (all listed in PLAN.md §7)
+- **Whose emotion:** the case study defines Emotion as the robot's own state, but the selection needs the user's detected emotion too. I model both. The robot's emotion comes from the event through a simple OCC-style lookup.
+- **Emotion set:** the professor's 32 Plutchik emotions from the copingAgent assignment.
+- **Activities:** they are a list of allowed values, not a ninth class, because the case study lists exactly eight entities.
+- **Replacing the random draw:** a fixed ordering: fewest cautions, then most supporting queries, then most of the event's goals served, then the strategy's id.
+- **Replacing the LLM judge:** an optional, veto-only hook on the caller's side.
+
+**Things you should know**
+- **The paper and case-study PDFs are not in the repository.** They sit in `docs/` but are excluded by `.gitignore`, because the paper is an unpublished conference submission and the case study is course material. Tell me if your submission needs them included.
+- **Every commit is authored as Syf-Almjd** (your git identity). There are no co-author or Claude lines anywhere. If Tommaso should appear as a co-author on some commits, tell me which.
+- **Links assume `github.com/Syf-Almjd/ContextCue`.** That repository doesn't exist yet. The package names `contextcue` (PyPI) and `contextcue-client` (npm) were free when I checked.
+- **Publishing setup:** the release workflow only runs when a version tag is pushed. Before the first release, PyPI trusted publishing and an npm token have to be configured on your side. The steps are in `docs/RELEASING.md`.
+
+Do you want me to create the GitHub repository `Syf-Almjd/ContextCue` and push these commits to it? Publishing to PyPI and npm would stay a separate step that you approve on its own.
