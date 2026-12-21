@@ -354,10 +354,12 @@ class _WarmPool:
     as soon as the message arrives. A process is used once and then ended, so no
     conversation carries over from one request to the next. A background thread
     keeps ``size`` ready, and every so often ends the ones near ``max_age`` and
-    starts new ones, so a request rarely finds only old processes.
+    starts new ones, so a request rarely finds only old processes. With no request
+    for ``idle`` seconds (a model nobody uses any more), none are renewed: the last
+    ones end when they grow old, and the next request or :meth:`fill` starts again.
     """
 
-    def __init__(self, spawn: Callable[[], Any], size: int, max_age: float) -> None:
+    def __init__(self, spawn: Callable[[], Any], size: int, max_age: float, idle: float = 600.0) -> None:
         import threading
 
         self._spawn = spawn
@@ -368,11 +370,14 @@ class _WarmPool:
         self._filling = False
         self._closed = False
         self._timer: Any = None
+        self.idle = idle
+        self.last_used = time.monotonic()
         self.background = True  # False fills in the caller's thread and sets no timer (tests)
 
     def take(self) -> Any | None:
         """A live process, or None if none is ready; a replacement starts either way."""
         now = time.monotonic()
+        self.last_used = now
         found = None
         stale = []
         with self._lock:
@@ -387,10 +392,15 @@ class _WarmPool:
         self.fill()
         return found
 
-    def fill(self, wait: bool = False) -> None:
-        """Start processes until ``size`` are ready, in a background thread unless ``wait``."""
+    def fill(self, wait: bool = False, use: bool = False) -> None:
+        """Start processes until ``size`` are ready, in a background thread unless ``wait``.
+
+        ``use`` counts as a request: a model just picked gets its processes even after a long idle time.
+        """
         import threading
 
+        if use:
+            self.last_used = time.monotonic()
         with self._lock:
             if self._filling or self._closed:
                 return
@@ -412,7 +422,8 @@ class _WarmPool:
                     alive = [(p, b) for p, b in self._ready if p.poll() is None and now - b < keep]
                     stale = [p for p, b in self._ready if (p, b) not in alive]
                     self._ready = alive
-                    missing = self.size - len(alive)
+                    in_use = now - self.last_used < self.idle
+                    missing = self.size - len(alive) if in_use else 0
                 for proc in stale:
                     _end(proc)
                 if missing <= 0:
@@ -429,7 +440,8 @@ class _WarmPool:
         finally:
             with self._lock:
                 self._filling = False
-                if self.background and not self._closed:
+                # keep renewing while in use; when idle, wake once more only to end the last old ones
+                if self.background and not self._closed and (self._ready or _in_use(self)):
                     self._refresh()
 
     def _refresh(self) -> None:
@@ -449,6 +461,10 @@ class _WarmPool:
             ready, self._ready = self._ready, []
         for proc, _ in ready:
             _end(proc)
+
+
+def _in_use(pool: _WarmPool) -> bool:
+    return time.monotonic() - pool.last_used < pool.idle
 
 
 def _end(proc: Any) -> None:
@@ -551,6 +567,11 @@ class ClaudeCodeClient:
             cwd=self._folder,
             env=self._env(),
         )
+
+    def prewarm(self) -> None:
+        """Have processes ready for a request soon (a call just picked this model)."""
+        if self._pool is not None:
+            self._pool.fill(use=True)
 
     def close(self) -> None:
         """End the processes kept warm."""

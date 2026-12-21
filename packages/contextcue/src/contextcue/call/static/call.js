@@ -495,7 +495,7 @@ function onMessage(ev) {
   }
   const msg = JSON.parse(ev.data);
   if (["state", "ignored", "user"].includes(msg.type)) state.dropping = false;
-  if (state.dropping && ["robot", "done"].includes(msg.type)) return;
+  if (state.dropping && ["robot", "done", "sentence", "timing"].includes(msg.type)) return;
   if (["robot", "ignored"].includes(msg.type)) state.pending = null;  // answered, or nothing to answer
   switch (msg.type) {
     case "state": setPhase(msg.state); break;
@@ -582,6 +582,8 @@ function stopPlayback() {
   state.sources = [];
   state.playEnd = 0;
   state.replyDone = true;
+  state.queue = [];  // what was not said yet: the caption shows every word again
+  state.segments = [];
 }
 
 function interrupt() {

@@ -346,3 +346,18 @@ def test_the_default_model_has_one_client(monkeypatch: pytest.MonkeyPatch) -> No
     services = make_services("memory", llm="claude:opus")
     assert services.llm_factory is not None
     assert services.llm("claude:opus") is services.llm_factory(None)  # not a second client with its own processes
+
+
+def test_an_unused_model_stops_renewing_its_processes() -> None:
+    spawner = FakeSpawner(_stream("warm"))
+    client = _warm(spawner, warm=2, max_age=0.0)  # every process is already too old
+    pool = client._pool
+    assert pool is not None
+    started = len(spawner.procs)
+    pool.last_used -= pool.idle + 1  # nobody asked for ten minutes
+    pool.fill()
+    assert pool._ready == [] and len(spawner.procs) == started  # the old ones ended, no new ones
+    assert all(p.killed for p in spawner.procs)
+    client.prewarm()  # picked again in a call: processes start at once
+    assert len(spawner.procs) == started + 2
+    client.close()

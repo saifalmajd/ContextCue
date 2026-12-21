@@ -58,6 +58,7 @@ Nothing is required for the offline demo. Keys stay in your shell or a local, un
 | `CONTEXTCUE_OLLAMA_MODEL` | unset (Ollama off) | a local Ollama, e.g. `qwen3:4b` |
 | `CONTEXTCUE_LLM` | every provider with a key, in the order above | the provider chain, e.g. `gemini,ollama` (with `--llm auto`) |
 | `ANTHROPIC_API_KEY` | unset (or a profile from `ant auth login`) | `--llm anthropic`. Never passed to `--llm claude`, which uses the Claude Code login |
+| `CONTEXTCUE_CLAUDE_WARM` | `2` | `--llm claude`: how many `claude` processes per model wait ready (0 to 4; 0 starts the command for each request). Unused for ten minutes, they are not renewed |
 | `CONTEXTCUE_WHISPER_MODEL` | `base` | Whisper model size (`tiny`, `base`, `small`, ...) |
 | `CONTEXTCUE_TTS_VOICE_EN`, `CONTEXTCUE_TTS_VOICE_IT` | `Samantha`, `Alice` | macOS voices |
 | `CONTEXTCUE_KOKORO_DIR` | `~/.cache/contextcue/kokoro` (or under `XDG_CACHE_HOME`) | where Kokoro's model files are |

@@ -207,7 +207,10 @@ class Call:
         if isinstance(model, str) and allowed(model):  # only what /api/info offers: never a key, never a path
             self.session.model = model
             self.session.use_llm = True
-            self.services.llm(model)  # built now, so a model that starts processes ahead of time has them ready
+            llm = self.services.llm(model)  # built now: a model that starts processes ahead of time has them ready
+            prewarm = getattr(llm, "prewarm", None)
+            if callable(prewarm):
+                prewarm()
         await self.send(
             type="settings",
             states=self.session.states
