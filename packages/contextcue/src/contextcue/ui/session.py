@@ -147,6 +147,7 @@ def call_turn(
         robot_states=session.states,
         declined_activities=list(declined),
         active_interests=session.interests,
+        quick=True,  # a spoken conversation: choose and reply in one call
     )
     if isinstance(turn, AgentTurn):
         session.last_turn = turn

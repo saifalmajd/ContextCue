@@ -1062,7 +1062,10 @@ def make_services(
         from contextcue.voice import make_voice
 
         voice = make_voice(stt, tts)
-    return Services(engine=engine, llm_factory=factory, default_model=default, voice=voice)
+    services = Services(engine=engine, llm_factory=factory, default_model=default, voice=voice)
+    if spec is not None and factory is not None:  # one client per model: a second would start its own processes
+        services._llms[spec] = factory(spec)
+    return services
 
 
 def main(argv: Sequence[str] | None = None) -> int:

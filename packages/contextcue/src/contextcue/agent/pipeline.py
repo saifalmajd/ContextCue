@@ -23,13 +23,14 @@ from pydantic import BaseModel, ConfigDict
 
 from contextcue.agent.appraisal import AppraisalFrame, AppraisalResult, appraise
 from contextcue.agent.config import AgentConfig
-from contextcue.agent.llm import CallLog, LLMCall, LLMClient
+from contextcue.agent.llm import CallLog, LLMCall, LLMClient, LLMUnavailableError
 from contextcue.agent.steps import (
     SMALL_TALK,
     Extraction,
     Narration,
     Selection,
     chat,
+    choose_and_say,
     explanation_facts,
     extract,
     narrate,
@@ -143,19 +144,28 @@ class Agent:
         declined_activities: Sequence[str] = (),
         user_preferences: Sequence[UserPreference | Mapping[str, Any]] = (),
         active_interests: list[str] | None = None,
+        quick: bool = False,
     ) -> AgentTurn | ChatTurn:
         """One turn of a conversation. Like :meth:`respond`, but small talk gets a :class:`ChatTurn`.
 
         ``history`` is the last exchanges as (user, robot) pairs, so the reply follows on
         from them. It only shapes the wording: the decision depends on ``text`` and the other arguments,
         such as ``declined_activities``.
+
+        ``quick`` answers sooner, for a spoken conversation: the choice among the engine's shortlist and the reply
+        come from one call instead of two. The choice is checked against the shortlist exactly as before; if that
+        call fails, the separate steps run.
         """
         if self.llm is None:
             raise ValueError("converse() needs an LLM")
         log = CallLog()
         ext = extract(self.llm, self.config, text, list(observations), log, allow_small_talk=True)
         if ext.event_type == SMALL_TALK:
-            reply = chat(self.llm, self.config, text, log, history)
+            reply = (
+                ext.reply.strip()
+                if ext.reply and ext.reply.strip()
+                else chat(self.llm, self.config, text, log, history)
+            )
             return ChatTurn(
                 text=text, reading=ext.reading, reply=reply, llm=self.llm.name, exchanges=_exchanges(log.calls)
             )
@@ -168,6 +178,7 @@ class Agent:
             user_preferences=user_preferences,
             active_interests=active_interests,
             history=history,
+            quick=quick,
         )
 
     def _from_extraction(
@@ -181,6 +192,7 @@ class Agent:
         user_preferences: Sequence[UserPreference | Mapping[str, Any]],
         active_interests: list[str] | None,
         history: Sequence[tuple[str, str]] = (),
+        quick: bool = False,
     ) -> AgentTurn:
         declined = sorted({*declined_activities, *ext.declined_activities})
         return self._turn(
@@ -196,6 +208,7 @@ class Agent:
             situation=ext.reading,
             log=log,
             history=history,
+            quick=quick,
         )
 
     def decide(
@@ -266,6 +279,7 @@ class Agent:
         log: CallLog,
         active_interests: list[str] | None = None,
         history: Sequence[tuple[str, str]] = (),
+        quick: bool = False,
     ) -> AgentTurn:
         cfg = self.config
         appraisal = appraise(frame, cfg.goal_priorities, cfg.standards) if frame is not None else None
@@ -291,13 +305,20 @@ class Agent:
         else:
             source = "none"
 
-        selection = select(self.llm, cfg, decision, appraisal, situation, log)
+        llm = self.llm
+        both = None
+        if quick and llm is not None:
+            try:
+                both = choose_and_say(llm, cfg, decision, appraisal, situation, text, log, history)
+            except LLMUnavailableError:  # down: the engine chooses and the template speaks, with no second wait
+                llm = None
+        selection = both[0] if both else select(llm, cfg, decision, appraisal, situation, log)
         strategy = None
         if selection is not None:
             pool = ([decision.chosen] if decision.chosen else []) + decision.alternatives
             strategy = next(c for c in pool if c.id == selection.strategy)
         facts = explanation_facts(decision, appraisal, selection)
-        narration: Narration = narrate(self.llm, cfg, text, facts, strategy, log, history)
+        narration: Narration = both[1] if both else narrate(llm, cfg, text, facts, strategy, log, history)
 
         return AgentTurn(
             text=text,

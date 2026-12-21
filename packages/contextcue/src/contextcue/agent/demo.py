@@ -243,7 +243,7 @@ def scripted_llm() -> ScriptedLLM:
         if task == "chat":
             return {"reply": small_talk_reply(_user_said(prompt))}
         try:
-            s, spoke_italian = find(_user_said(prompt) if task == "narrate" else prompt)
+            s, spoke_italian = find(_user_said(prompt) if task in ("narrate", "choose_and_say") else prompt)
         except KeyError:
             said = prompt.rsplit('"""', 2)[-2] if prompt.count('"""') >= 2 else prompt
             if task == "extract" and SMALL_TALK_MARK in system and is_small_talk(said):
@@ -251,11 +251,20 @@ def scripted_llm() -> ScriptedLLM:
             raise OutsideScriptError(
                 "the scripted demo LLM only knows the demo situations and a little small talk"
             ) from None
-        italian = spoke_italian if task == "narrate" else ("in Italian" in system)
+        italian = spoke_italian if task in ("narrate", "choose_and_say") else ("in Italian" in system)
         if task == "extract":
             return {**s.extraction, "reading": s.reading_it} if italian else s.extraction
         if task == "select":
             return {"strategy": s.choice, "rationale": s.rationale_it if italian else s.rationale}
+        if task == "choose_and_say":
+            if italian:
+                return {
+                    "strategy": s.choice,
+                    "rationale": s.rationale_it,
+                    "reply": s.reply_it,
+                    "explanation": s.explanation_it,
+                }
+            return {"strategy": s.choice, "rationale": s.rationale, "reply": s.reply, "explanation": s.explanation}
         if italian:
             return {"reply": s.reply_it, "explanation": s.explanation_it}
         return {"reply": s.reply, "explanation": s.explanation}

@@ -47,6 +47,11 @@ class Extraction(_Model):
     declined_activities: list[str] = Field(default_factory=list, description="Activities the user said no to.")
     appraisal: AppraisalFrame
     reading: str = Field(description="One sentence: how the robot understands the situation.")
+    reply: str | None = Field(
+        default=None,
+        description="Only for small talk (event_type 'none'): what the robot says back, in the same language as the "
+        "user's words (English words, English reply), which may differ from the language of 'reading'. Else leave out.",
+    )
 
 
 _EXTRACT_SYSTEM = """You are the perception module of {robot}, a social robot that assists an older adult at home.
@@ -93,7 +98,10 @@ _SMALL_TALK_RULE = f"""
 If the user is only greeting, thanking, saying goodbye or making small talk, and nothing has happened that the robot
 should act on, set event_type to "{SMALL_TALK}", leave the other optional fields out, set "appraisal" to an empty
 object {{}}, and still write 'reading'. Anything about the user's health, feelings, plans, family or a request is
-not small talk."""
+not small talk. For small talk only, also write 'reply': what the robot says back, the way a kind person would,
+suggesting no activity, reminder, call or help. Write 'reply' in the language of the user's own words, whatever
+language 'reading' is in: English words get an English reply, Italian words an Italian one. The reply is
+spoken aloud: one or two short, warm, natural sentences; in Italian address the user formally with "Lei", warmly."""
 
 
 def _check_extraction(cfg: AgentConfig, allow_small_talk: bool = False) -> Callable[[Extraction], list[str]]:
@@ -420,3 +428,93 @@ def narrate(
         )
     except (LLMOutputError, LLMUnavailableError):  # bad answers or every provider down: the engine decides
         return fallback
+
+
+# --------------------------------------------------------------------------- 2+3 in one call, for conversation
+
+
+class ChoiceAndReply(_Model):
+    strategy: str = Field(description="Id of the chosen strategy, one of the candidates.")
+    rationale: str = Field(description="One or two sentences linking the choice to the appraisal.")
+    reply: str = Field(description="What the robot says to the user now, following the chosen strategy.")
+    explanation: str = Field(description="Why the robot acted this way, in the first person, for the user.")
+
+
+_CHOOSE_AND_SAY_SYSTEM = (
+    _SELECT_SYSTEM
+    + """
+Then, as the voice of {robot}, write 'reply' and 'explanation' in the language of 'user_said' (if it is empty, in
+{language}). 'reply' is what you say to the user now, following the strategy you chose and never pushing an activity
+the user declined. 'explanation' is shown on screen, not spoken: in the first person and in two sentences, why you
+acted this way, using only the facts and the chosen candidate's details; do not add new facts.
+"""
+    + SPOKEN_STYLE
+)
+
+
+def choose_and_say(
+    llm: LLMClient,
+    cfg: AgentConfig,
+    decision: Decision,
+    appraisal: AppraisalResult | None,
+    situation: str,
+    text: str | None,
+    log: CallLog,
+    history: Sequence[tuple[str, str]] = (),
+) -> tuple[Selection, Narration] | None:
+    """Choose among the shortlist and write the reply in one call, to answer sooner in a conversation.
+
+    The choice is checked exactly as in :func:`select`: it must be one of the engine's feasible shortlist. Returns
+    ``None`` when there is no choice to make (fewer than two candidates) or the answer stays invalid, so the caller
+    falls back to the separate steps. :class:`LLMUnavailableError` is raised, not swallowed, so that a model that did
+    not answer is not asked twice more.
+    """
+    short = shortlist(decision, cfg.shortlist_size)
+    if len(short) < 2:
+        return None
+    ids = [c.id for c in short]
+    base = explanation_facts(decision, appraisal, None)[:-1]  # without "no strategy was feasible"
+    excluded = [
+        f"I did not choose {c.id}: {'; '.join(f.detail for f in c.exclusions)}."
+        for c in decision.alternatives
+        if c.verdict == "excluded" and c.type != "maladaptive"
+    ]
+    user_emotion = decision.trace.resolved.user_emotion
+    prompt = json.dumps(
+        {
+            "conversation_so_far": _history(history),
+            "user_said": text,
+            "situation": situation,
+            "user_emotion": user_emotion.id if user_emotion else None,
+            "appraisal": {
+                "robot_emotion": appraisal.robot_emotion,
+                "occ_emotions": [e.model_dump() for e in appraisal.emotions],
+            }
+            if appraisal
+            else {"robot_emotion": decision.robot_emotion.id if decision.robot_emotion else None},
+            "candidates": [_candidate_view(c) for c in short],
+            "facts": base + excluded,
+        },
+        ensure_ascii=False,
+        indent=1,
+    )
+
+    def check(x: ChoiceAndReply) -> list[str]:
+        return [] if x.strategy in ids else [f"strategy {x.strategy!r} is not one of the candidates {ids}"]
+
+    try:
+        out = ask_json(
+            llm,
+            "choose_and_say",
+            _CHOOSE_AND_SAY_SYSTEM.format(robot=cfg.robot_name, language=cfg.language),
+            prompt,
+            ChoiceAndReply,
+            log,
+            check,
+        )
+    except LLMOutputError:  # an unavailable model is the caller's to handle: it should not be asked again
+        return None
+    selection = Selection(
+        strategy=out.strategy, chosen_by="llm", rationale=out.rationale, shortlist=ids, engine_choice=ids[0]
+    )
+    return selection, Narration(reply=out.reply, explanation=out.explanation)

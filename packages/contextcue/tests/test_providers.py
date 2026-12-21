@@ -213,3 +213,136 @@ def test_services_build_a_model_from_a_spec(monkeypatch: pytest.MonkeyPatch) -> 
     assert claude.default_model == "claude:sonnet" and getattr(claude.llm(None), "name", None) == "claude-code:sonnet"
     assert make_services("memory", llm="claude").default_model == "claude:haiku"
     assert make_services("memory", llm="claude:opus").default_model == "claude:opus"
+
+
+# --------------------------------------------------------------------------- claude processes kept warm
+
+
+class FakeProc:
+    """Stands in for a claude process started ahead of time."""
+
+    def __init__(self, args: list[str], out: str = "", dead: bool = False, **kw: Any) -> None:
+        self.args, self.kw, self.out = args, kw, out
+        self.sent: list[str] = []
+        self.killed = dead
+
+    def poll(self) -> int | None:
+        return 0 if self.killed else None
+
+    def communicate(self, message: str, timeout: float) -> tuple[str, str]:
+        self.sent.append(message)
+        if self.out == "timeout":
+            raise subprocess.TimeoutExpired("claude", timeout)
+        return self.out, ""
+
+    def kill(self) -> None:
+        self.killed = True
+
+    def wait(self, timeout: float) -> int:
+        return 0
+
+
+class FakeSpawner:
+    def __init__(self, out: str = "", dead: bool = False) -> None:
+        self.out, self.dead = out, dead
+        self.procs: list[FakeProc] = []
+
+    def __call__(self, args: list[str], **kw: Any) -> FakeProc:
+        proc = FakeProc(args, self.out, self.dead, **kw)
+        self.procs.append(proc)
+        return proc
+
+
+def _stream(result: str) -> str:
+    return "\n".join([json.dumps({"type": "system", "subtype": "init"}), _answer(result)]) + "\n"
+
+
+def _warm(spawner: FakeSpawner, run: FakeRun | None = None, **kw: Any) -> ClaudeCodeClient:
+    client = ClaudeCodeClient(
+        "haiku", cli="/opt/claude", runner=run or FakeRun(_answer("cold")), spawner=spawner, prewarm=False, **kw
+    )
+    assert client._pool is not None
+    client._pool.background = False  # fill in this thread, so the test sees every process
+    client._pool.fill()
+    return client
+
+
+def test_a_warm_process_answers_once_and_is_replaced(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-should-not-be-passed")
+    spawner = FakeSpawner(_stream('{"ok": true}'))
+    run = FakeRun(_answer("cold"))
+    client = _warm(spawner, run, warm=2)
+    started = len(spawner.procs)
+    assert started == 2
+    assert client.generate("extract", "STEP RULES", "PROMPT", json_mode=True) == '{"ok": true}'
+    assert run.calls == []  # no cold start
+    used = next(p for p in spawner.procs if p.sent)
+    message = json.loads(used.sent[0])
+    assert message["type"] == "user" and message["message"]["content"].startswith("STEP RULES")
+    assert message["message"]["content"].endswith("PROMPT")
+    args = used.args
+    assert args[args.index("--input-format") + 1] == "stream-json" and args[args.index("--tools") + 1] == ""
+    assert args[args.index("--setting-sources") + 1] == "" and "--no-session-persistence" in args
+    assert "ANTHROPIC_API_KEY" not in used.kw["env"]
+    assert len([p for p in spawner.procs if p.sent]) == 1  # one message per process, never a second
+    assert len(spawner.procs) == 3  # the used one was replaced
+    client.close()
+    assert all(p.killed for p in spawner.procs if not p.sent)
+
+
+def test_a_dead_or_silent_warm_process_falls_back_to_a_cold_start() -> None:
+    for spawner in (FakeSpawner(dead=True), FakeSpawner("no result here\n")):
+        run = FakeRun(_answer("cold"))
+        client = _warm(spawner, run, warm=1)
+        assert client.generate("chat", "s", "p", json_mode=False) == "cold"
+        assert len(run.calls) == 1
+        client.close()
+
+
+def test_old_warm_processes_are_ended_unused() -> None:
+    spawner = FakeSpawner(_stream("warm"))
+    run = FakeRun(_answer("cold"))
+    client = _warm(spawner, run, warm=1, max_age=0.0)
+    assert client.generate("chat", "s", "p", json_mode=False) == "cold"
+    assert spawner.procs[0].killed and spawner.procs[0].sent == []
+    client.close()
+
+
+def test_a_warm_process_that_hangs_is_busy_not_retried() -> None:
+    run = FakeRun(_answer("cold"))
+    client = _warm(FakeSpawner("timeout"), run, warm=1)
+    with pytest.raises(LLMUnavailableError) as err:
+        client.generate("chat", "s", "p", json_mode=False)
+    assert err.value.kind == "busy" and run.calls == []
+    client.close()
+
+
+def test_warm_errors_are_reported_like_cold_ones() -> None:
+    out = json.dumps({"type": "result", "is_error": True, "result": "You've hit your limit", "api_error_status": 429})
+    client = _warm(FakeSpawner(out + "\n"), warm=1)
+    with pytest.raises(LLMUnavailableError) as err:
+        client.generate("chat", "s", "p", json_mode=False)
+    assert err.value.kind == "quota"
+    client.close()
+
+
+def test_the_warm_count_comes_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    from contextcue.agent import providers as prov
+
+    made: list[int] = []
+    monkeypatch.setattr(prov, "ClaudeCodeClient", lambda model, warm: made.append(warm) or model)
+    for value, expected in (("0", 0), ("3", 3), ("99", 4), ("x", 2), ("", 2)):
+        make_llm("claude:haiku", {"CONTEXTCUE_CLAUDE_WARM": value})
+        assert made[-1] == expected
+    make_llm("claude:haiku", {})
+    assert made[-1] == 2
+
+
+def test_the_default_model_has_one_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("numpy", reason="the interface needs the [ui] extra")
+    from contextcue.ui.app import make_services
+
+    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/claude")
+    services = make_services("memory", llm="claude:opus")
+    assert services.llm_factory is not None
+    assert services.llm("claude:opus") is services.llm_factory(None)  # not a second client with its own processes

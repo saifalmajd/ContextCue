@@ -21,6 +21,9 @@ from contextcue.store.memory import MemoryStore
 if TYPE_CHECKING:
     from contextcue import Engine
 
+# the tests never start claude processes ahead of time
+os.environ["CONTEXTCUE_CLAUDE_WARM"] = "0"
+
 NEO4J_URI = os.environ.get("CONTEXTCUE_NEO4J_URI")
 STORE_KINDS = ["memory", pytest.param("neo4j", marks=pytest.mark.neo4j)]
 

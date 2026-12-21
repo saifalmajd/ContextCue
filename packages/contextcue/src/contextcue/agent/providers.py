@@ -137,6 +137,13 @@ def allowed(spec: str, env: Mapping[str, str] | None = None) -> bool:
     return bool(found and found.available and parsed[1] in found.models)
 
 
+def _count(value: str | None, default: int) -> int:
+    try:
+        return max(0, min(4, int(value))) if value not in (None, "") else default
+    except ValueError:
+        return default
+
+
 def make_llm(spec: str, env: Mapping[str, str] | None = None) -> LLMClient:
     """The client for ``spec``. Raises ``ValueError`` for a spec that names no provider."""
     parsed = parse_spec(spec)
@@ -149,7 +156,8 @@ def make_llm(spec: str, env: Mapping[str, str] | None = None) -> LLMClient:
 
         return scripted_llm()
     if provider == "claude":
-        return ClaudeCodeClient(model)
+        # processes started ahead of time (default 2); 0 starts each one on demand
+        return ClaudeCodeClient(model, warm=_count(env.get("CONTEXTCUE_CLAUDE_WARM"), 2))
     if provider == "anthropic":
         return AnthropicClient(model)
     if provider == "gemini":

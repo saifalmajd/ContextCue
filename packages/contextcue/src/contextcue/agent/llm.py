@@ -339,6 +339,126 @@ CLAUDE_CODE_MODELS = ("haiku", "sonnet", "opus")
 _API_CREDENTIALS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
 
 
+#: System prompt of a warm ``claude`` process: the step's own instructions travel in the message.
+_WARM_SYSTEM = (
+    "You are one step of a software pipeline. Each message starts with the instructions for that "
+    "request, then its input after a line of dashes. Follow the instructions exactly and answer "
+    "with only what they ask for."
+)
+
+
+class _WarmPool:
+    """``claude`` processes started ahead of time, each used for one request.
+
+    Starting ``claude`` costs about two seconds; a process started earlier answers
+    as soon as the message arrives. A process is used once and then ended, so no
+    conversation carries over from one request to the next. A background thread
+    keeps ``size`` ready, and every so often ends the ones near ``max_age`` and
+    starts new ones, so a request rarely finds only old processes.
+    """
+
+    def __init__(self, spawn: Callable[[], Any], size: int, max_age: float) -> None:
+        import threading
+
+        self._spawn = spawn
+        self.size = size
+        self.max_age = max_age
+        self._lock = threading.Lock()
+        self._ready: list[tuple[Any, float]] = []
+        self._filling = False
+        self._closed = False
+        self._timer: Any = None
+        self.background = True  # False fills in the caller's thread and sets no timer (tests)
+
+    def take(self) -> Any | None:
+        """A live process, or None if none is ready; a replacement starts either way."""
+        now = time.monotonic()
+        found = None
+        stale = []
+        with self._lock:
+            while self._ready and found is None:
+                proc, born = self._ready.pop(0)
+                if proc.poll() is None and now - born < self.max_age:
+                    found = proc
+                else:
+                    stale.append(proc)
+        for proc in stale:
+            _end(proc)
+        self.fill()
+        return found
+
+    def fill(self, wait: bool = False) -> None:
+        """Start processes until ``size`` are ready, in a background thread unless ``wait``."""
+        import threading
+
+        with self._lock:
+            if self._filling or self._closed:
+                return
+            self._filling = True
+        if wait or not self.background:
+            self._fill()
+        else:
+            threading.Thread(target=self._fill, name="claude-warm", daemon=True).start()
+
+    def _fill(self) -> None:
+        try:
+            # at most ``size`` starts per fill: a claude that dies at once must not be restarted in a loop
+            for _ in range(self.size):
+                now = time.monotonic()
+                with self._lock:
+                    if self._closed:
+                        return
+                    keep = self.max_age * 0.8  # replaced a little before a request would find them too old
+                    alive = [(p, b) for p, b in self._ready if p.poll() is None and now - b < keep]
+                    stale = [p for p, b in self._ready if (p, b) not in alive]
+                    self._ready = alive
+                    missing = self.size - len(alive)
+                for proc in stale:
+                    _end(proc)
+                if missing <= 0:
+                    return
+                try:
+                    proc = self._spawn()
+                except OSError:
+                    return
+                with self._lock:
+                    if self._closed:
+                        _end(proc)
+                        return
+                    self._ready.append((proc, time.monotonic()))
+        finally:
+            with self._lock:
+                self._filling = False
+                if self.background and not self._closed:
+                    self._refresh()
+
+    def _refresh(self) -> None:
+        import threading
+
+        if self._timer is not None:
+            self._timer.cancel()
+        self._timer = threading.Timer(self.max_age * 0.4, self.fill)
+        self._timer.daemon = True
+        self._timer.start()
+
+    def close(self) -> None:
+        with self._lock:
+            self._closed = True
+            if self._timer is not None:
+                self._timer.cancel()
+            ready, self._ready = self._ready, []
+        for proc, _ in ready:
+            _end(proc)
+
+
+def _end(proc: Any) -> None:
+    try:
+        proc.kill()
+        proc.wait(timeout=5)
+    except Exception:  # already gone, or not ours to wait for
+        pass
+
+
 class ClaudeCodeClient:
     """Claude through the user's own Claude Code login: each call runs ``claude -p``.
 
@@ -348,6 +468,12 @@ class ClaudeCodeClient:
     session, from an empty folder, so only the system prompt and the prompt
     reach the model. API keys are removed from its environment so that it uses
     the login and not a key. ``runner`` replaces :func:`subprocess.run` in tests.
+
+    With ``warm`` above zero, that many processes are started ahead of time and
+    each answers one request, which saves the two seconds ``claude`` takes to
+    start; a request finds the cold path if none is ready. ``spawner`` replaces
+    :class:`subprocess.Popen` for those processes in tests, and ``prewarm=False``
+    waits for the first request before starting any.
     """
 
     def __init__(
@@ -357,6 +483,10 @@ class ClaudeCodeClient:
         timeout: float = 90.0,
         runner: Callable[..., Any] | None = None,
         effort: str | None = "low",
+        warm: int = 0,
+        max_age: float = 480.0,
+        spawner: Callable[..., Any] | None = None,
+        prewarm: bool = True,
     ) -> None:
         import shutil
         import subprocess
@@ -370,8 +500,25 @@ class ClaudeCodeClient:
         self.timeout = timeout
         self.effort = effort  # short steps in a spoken conversation: answer fast
         self._run = runner or subprocess.run
+        self._popen = spawner or subprocess.Popen
+        self._pool: _WarmPool | None = None
+        self._folder: str | None = None
+        if warm > 0:
+            import atexit
+            import tempfile
 
-    def command(self, system: str) -> list[str]:
+            self._folder = tempfile.mkdtemp(prefix="contextcue-claude-")
+            self._pool = _WarmPool(self._spawn, size=warm, max_age=max_age)
+            if prewarm:
+                self._pool.fill()
+            atexit.register(self.close)
+
+    def command(self, system: str, stream: bool = False) -> list[str]:
+        output = (
+            ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+            if stream
+            else ["--output-format", "json"]
+        )
         return [
             self.cli,
             "-p",
@@ -381,8 +528,7 @@ class ClaudeCodeClient:
             system,
             "--tools",
             "",
-            "--output-format",
-            "json",
+            *output,
             "--no-session-persistence",
             "--setting-sources",
             "",
@@ -390,11 +536,67 @@ class ClaudeCodeClient:
             *(["--effort", self.effort] if self.effort else []),
         ]
 
+    def _env(self) -> dict[str, str]:
+        return {k: v for k, v in os.environ.items() if k not in _API_CREDENTIALS}
+
+    def _spawn(self) -> Any:
+        import subprocess
+
+        return self._popen(
+            self.command(_WARM_SYSTEM, stream=True),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            cwd=self._folder,
+            env=self._env(),
+        )
+
+    def close(self) -> None:
+        """End the processes kept warm."""
+        import shutil
+
+        if self._pool is not None:
+            self._pool.close()
+        if self._folder:
+            shutil.rmtree(self._folder, ignore_errors=True)
+            self._folder = None
+
     def generate(self, task: str, system: str, prompt: str, *, json_mode: bool) -> str:
+        proc = self._pool.take() if self._pool is not None else None
+        if proc is not None:
+            data = self._ask_warm(proc, system, prompt)
+            if data is not None:
+                return self._result(data)
+        return self._result(self._ask_cold(system, prompt))
+
+    def _ask_warm(self, proc: Any, system: str, prompt: str) -> dict[str, Any] | None:
+        """The result event of a warm process, or None if it gave none (the cold path follows)."""
+        import subprocess
+
+        content = f"{system}\n\n----------\n\n{prompt}"
+        message = json.dumps({"type": "user", "message": {"role": "user", "content": content}})
+        try:
+            out, _ = proc.communicate(message + "\n", timeout=self.timeout)
+        except subprocess.TimeoutExpired as err:
+            _end(proc)
+            raise LLMUnavailableError("busy", f"{self.name} did not answer in {self.timeout:.0f} s") from err
+        except (OSError, ValueError):
+            _end(proc)
+            return None
+        for line in (out or "").splitlines():
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(event, dict) and event.get("type") == "result":
+                return event
+        return None
+
+    def _ask_cold(self, system: str, prompt: str) -> dict[str, Any]:
         import subprocess
         import tempfile
 
-        env = {k: v for k, v in os.environ.items() if k not in _API_CREDENTIALS}
         with tempfile.TemporaryDirectory(prefix="contextcue-claude-") as cwd:
             try:
                 done = self._run(
@@ -404,7 +606,7 @@ class ClaudeCodeClient:
                     text=True,
                     timeout=self.timeout,
                     cwd=cwd,
-                    env=env,
+                    env=self._env(),
                 )
             except subprocess.TimeoutExpired as err:
                 raise LLMUnavailableError("busy", f"{self.name} did not answer in {self.timeout:.0f} s") from err
@@ -417,6 +619,9 @@ class ClaudeCodeClient:
         if not isinstance(data, dict):
             detail = (done.stderr or done.stdout or "no output").strip()[:300]
             raise LLMUnavailableError("busy", f"{self.name}: {detail}")
+        return data
+
+    def _result(self, data: dict[str, Any]) -> str:
         if data.get("is_error"):
             status = data.get("api_error_status")
             text = str(data.get("result") or "")
