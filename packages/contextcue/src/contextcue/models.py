@@ -266,6 +266,12 @@ class RankEntry(_Model):
     caution_severity: int
     pathway_count: int
     concerned_goals_served: int
+    past_declines: int = Field(default=0, description="Times the user declined it in a past experience, same context.")
+    support: int = Field(default=0, description="pathway_count minus past_declines.")
+    targets_event_activity: bool = Field(default=False, description="It acts on the activity the event is about.")
+    direct_emotion_links: int = Field(
+        default=0, description="0-2: the user's emotion MANAGES it and the robot's emotion MOTIVATES it, with no hop."
+    )
 
 
 class Ordering(_Model):

@@ -77,7 +77,7 @@ def test_updating_the_robot_state_changes_later_decisions(engine: Engine) -> Non
     d = engine.decide(ctx_no_states)
     assert d.trace.resolved.state_source == "graph"
     assert d.trace.resolved.active_states == ["available", "low_battery"]
-    assert d.chosen is not None and d.chosen.id == "suggest_memory_game"
+    assert d.chosen is not None and d.chosen.id == "suggest_reading"
 
 
 def test_update_state_validates(engine: Engine) -> None:
@@ -96,7 +96,7 @@ def test_what_if_compares_and_writes_nothing(engine: Engine) -> None:
     base = ctx("user_expresses_boredom", user_emotion="boredom", robot_states=["low_battery"])
     w = engine.what_if(base, {"robot_states": ["available"]})
     assert w.changed_fields == ["robot_states"]
-    assert w.diff.chosen_before == "suggest_memory_game" and w.diff.chosen_after == "suggest_walk"
+    assert w.diff.chosen_before == "suggest_reading" and w.diff.chosen_after == "suggest_walk"
     assert w.diff.chosen_changed
     assert w.diff.no_longer_excluded == ["suggest_gardening", "suggest_walk"]
     assert w.baseline.to_json() == engine.decide(base).to_json()

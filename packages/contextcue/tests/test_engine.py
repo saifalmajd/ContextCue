@@ -34,7 +34,11 @@ def test_scenario_decline_is_respected(engine: Engine) -> None:
 
 def test_scenario_low_battery(engine: Engine) -> None:
     d = engine.decide(LOW_BATTERY)
-    assert d.chosen is not None and d.chosen.id == "suggest_memory_game"
+    # The memory game ties with reading on pathways, but the user declined it in a past leisure
+    # experience (exp_010), so reading comes first.
+    assert d.chosen is not None and d.chosen.id == "suggest_reading"
+    game = next(r for r in d.trace.ordering.ranked if r.strategy == "suggest_memory_game")
+    assert game.past_declines == 1 and game.support == game.pathway_count - 1
     assert d.trace.resolved.state_source == "context"
 
 
@@ -201,3 +205,59 @@ def test_out_of_domain_values_are_rejected(engine: Engine, change: dict[str, obj
 def test_module_level_decide_uses_the_seed() -> None:
     d = decide(SAD_HELP)
     assert d.chosen is not None and d.chosen.id == "guide_step_by_step"
+
+
+# ranking keys added after the first review: past declines, the event's activity, direct emotion links
+
+
+def test_each_past_decline_cancels_one_pathway(engine: Engine) -> None:
+    visit = ctx("family_visit_cancelled", user_emotion="sadness", robot_emotion="sadness")
+    first = engine.decide(visit)
+    assert first.chosen is not None and first.chosen.id == "suggest_video_call_family"
+    for n in (1, 2):
+        engine.record_experience(
+            {
+                "robot_id": "aria",
+                "event_type": "family_visit_cancelled",
+                "strategy_id": "suggest_video_call_family",
+                "outcome": "declined",
+                "emotional_load": "negative",
+                "description": f"The user did not want a video call ({n}).",
+            }
+        )
+    d = engine.decide(visit)
+    call = next(r for r in d.trace.ordering.ranked if r.strategy == "suggest_video_call_family")
+    assert call.past_declines == 2 and call.support == call.pathway_count - 2
+    assert d.chosen is not None and d.chosen.id != "suggest_video_call_family"  # the robot adapts
+    assert call.rank > 1
+
+
+def test_declines_only_count_in_the_same_context(engine: Engine) -> None:
+    engine.record_experience(
+        {
+            "robot_id": "aria",
+            "event_type": "user_expresses_boredom",
+            "strategy_id": "suggest_video_call_family",
+            "outcome": "declined",
+            "emotional_load": "neutral",
+            "description": "No call when bored.",
+        }
+    )
+    d = engine.decide(ctx("family_visit_cancelled", user_emotion="sadness"))
+    call = next(r for r in d.trace.ordering.ranked if r.strategy == "suggest_video_call_family")
+    assert call.past_declines == 0
+
+
+def test_a_strategy_on_the_events_activity_comes_first(engine: Engine) -> None:
+    d = engine.decide(
+        ctx("user_missed_medication", target_activity="medication", user_emotion="apprehension", robot_emotion="fear")
+    )
+    assert d.chosen is not None and d.chosen.id == "remind_medication"
+    assert d.trace.ordering.ranked[0].targets_event_activity
+
+
+def test_direct_emotion_links_break_ties_on_pathways(engine: Engine) -> None:
+    d = engine.decide(ctx("robot_failed_commitment", user_emotion="annoyance", robot_emotion="remorse"))
+    first, second = d.trace.ordering.ranked[:2]
+    assert first.strategy == "apologize_and_repair" and first.direct_emotion_links == 2
+    assert first.support == second.support and second.direct_emotion_links < 2

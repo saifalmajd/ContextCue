@@ -168,6 +168,18 @@ class MemoryStore:
                 hits.append(ExperienceHit(exp, events[0] if events else None, s, p["context"], p["outcome"]))
         return sorted(hits, key=lambda h: (h.strategy, h.experience))
 
+    def count_declines(self, robot_id: str, context: str, strategy_ids: list[str]) -> dict[str, int]:
+        wanted = set(strategy_ids)
+        out: dict[str, int] = {}
+        for exp in self._targets("HAS_EXPERIENCE", robot_id):
+            p = self._props(exp, "Experience")
+            if p is None or p["context"] != context or p["outcome"] != "declined":
+                continue
+            for s in self._targets("USED_STRATEGY", exp):
+                if s in wanted:
+                    out[s] = out.get(s, 0) + 1
+        return dict(sorted(out.items()))
+
     def query_limits(self, state_ids: list[str], strategy_ids: list[str]) -> list[LimitRecord]:
         wanted = set(strategy_ids)
         out = [

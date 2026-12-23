@@ -92,7 +92,9 @@ def render(decision: Decision) -> str:
     for rank in t.ordering.ranked[:5]:
         add(
             f"    #{rank.rank} {rank.strategy:26s} caution={rank.caution_severity} "
-            f"pathways={rank.pathway_count} goals={rank.concerned_goals_served}"
+            f"activity={'yes' if rank.targets_event_activity else 'no'} pathways={rank.pathway_count} "
+            f"declined={rank.past_declines} direct_emotions={rank.direct_emotion_links} "
+            f"goals={rank.concerned_goals_served}"
         )
     if len(t.ordering.ranked) > 5:
         add(f"    ... {len(t.ordering.ranked) - 5} more")

@@ -105,6 +105,15 @@ RETURN x.id AS experience, e.id AS event, s.id AS strategy, x.context AS context
 ORDER BY strategy, experience
 """
 
+Q_DECLINES = """
+MATCH (:ContextCue:Robot {id: $robot})-[:HAS_EXPERIENCE]->
+      (x:ContextCue:Experience {context: $context, outcome: 'declined'})
+      -[:USED_STRATEGY]->(s:ContextCue:CommunicationStrategy)
+WHERE s.id IN $strategies
+RETURN s.id AS strategy, count(DISTINCT x) AS declines
+ORDER BY strategy
+"""
+
 Q_LIMITS = """
 MATCH (st:ContextCue:RobotState)-[l:LIMITS]->(s:ContextCue:CommunicationStrategy)
 WHERE st.id IN $states AND s.id IN $strategies
@@ -306,6 +315,10 @@ class Neo4jStore:
     def query_experience_pathway(self, robot_id: str, context: str) -> list[ExperienceHit]:
         rows = self._read(Q_EXPERIENCE_PATHWAY, robot=robot_id, context=context)
         return [ExperienceHit(r["experience"], r["event"], r["strategy"], r["context"], r["outcome"]) for r in rows]
+
+    def count_declines(self, robot_id: str, context: str, strategy_ids: list[str]) -> dict[str, int]:
+        rows = self._read(Q_DECLINES, robot=robot_id, context=context, strategies=sorted(set(strategy_ids)))
+        return {r["strategy"]: int(r["declines"]) for r in rows}
 
     def query_limits(self, state_ids: list[str], strategy_ids: list[str]) -> list[LimitRecord]:
         rows = self._read(Q_LIMITS, states=sorted(set(state_ids)), strategies=sorted(set(strategy_ids)))

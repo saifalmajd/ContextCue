@@ -50,7 +50,10 @@ DECLINE_EVENT_TYPE = "user_declines_activity"
 #: The stable ordering that replaces the paper's uniform random draw.
 ORDERING_KEYS = [
     "caution_severity asc (0 none, 1 partial or dislike, 2 significant)",
-    "pathway_count desc (distinct pathways that proposed the strategy)",
+    "targets_event_activity desc (the strategy acts on the activity the event is about)",
+    "support desc (pathway_count minus past_declines: each time the user declined the strategy in a past"
+    " experience in the same context cancels one pathway)",
+    "direct_emotion_links desc (0-2: the user's emotion MANAGES it, the robot's emotion MOTIVATES it, with no hop)",
     "concerned_goals_served desc (goals the event concerns that the strategy serves)",
     "strategy id asc",
 ]
@@ -362,21 +365,45 @@ class Engine:
             entries.append(FeasibilityEntry(strategy=sid, verdict=feasibility.verdict(firings), firings=firings))
             prelim[sid] = (rec, firings, sorted(concerns & set(rec.serves)))
 
-        def sort_key(sid: str) -> tuple[int, int, int, str]:
-            _, firings, goals = prelim[sid]
-            return (feasibility.caution_severity(firings), -len(pathways_by[sid]), -len(goals), sid)
+        declines = self.store.count_declines(robot.id, resolved.event.context, union)
+        direct: dict[str, set[str]] = defaultdict(set)
+        emotion_of = {
+            "user_emotion": resolved.user_emotion.id if resolved.user_emotion else None,
+            "robot_emotion": resolved.robot_emotion.id if resolved.robot_emotion else None,
+        }
+        for h in hits["emotion"]:
+            link = h.path[-1]  # strategy MANAGES emotion, or emotion MOTIVATES strategy
+            matched = link.end.id if link.type == "MANAGES" else link.start.id
+            if matched == emotion_of.get(h.via):
+                direct[h.strategy].add(h.via)
+        event_activity = resolved.event.target_activity
 
-        feasible = sorted((e.strategy for e in entries if e.verdict != "excluded"), key=sort_key)
-        ranked = [
-            RankEntry(
+        def keys(sid: str) -> RankEntry:
+            rec, firings, goals = prelim[sid]
+            return RankEntry(
                 strategy=sid,
-                rank=i,
-                caution_severity=sort_key(sid)[0],
-                pathway_count=-sort_key(sid)[1],
-                concerned_goals_served=-sort_key(sid)[2],
+                rank=0,
+                caution_severity=feasibility.caution_severity(firings),
+                past_declines=declines.get(sid, 0),
+                targets_event_activity=bool(event_activity) and rec.target_activity == event_activity,
+                pathway_count=len(pathways_by[sid]),
+                support=len(pathways_by[sid]) - declines.get(sid, 0),
+                direct_emotion_links=len(direct[sid]),
+                concerned_goals_served=len(goals),
             )
-            for i, sid in enumerate(feasible, start=1)
-        ]
+
+        def sort_key(k: RankEntry) -> tuple[int, int, int, int, int, str]:
+            return (
+                k.caution_severity,
+                -int(k.targets_event_activity),
+                -k.support,
+                -k.direct_emotion_links,
+                -k.concerned_goals_served,
+                k.strategy,
+            )
+
+        feasible = sorted((keys(e.strategy) for e in entries if e.verdict != "excluded"), key=sort_key)
+        ranked = [k.model_copy(update={"rank": i}) for i, k in enumerate(feasible, start=1)]
         rank_of = {r.strategy: r.rank for r in ranked}
 
         candidates: dict[str, Candidate] = {}

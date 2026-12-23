@@ -1619,6 +1619,30 @@
           "concerned_goals_served": {
             "type": "integer",
             "title": "Concerned Goals Served"
+          },
+          "past_declines": {
+            "type": "integer",
+            "title": "Past Declines",
+            "description": "Times the user declined it in a past experience, same context.",
+            "default": 0
+          },
+          "support": {
+            "type": "integer",
+            "title": "Support",
+            "description": "pathway_count minus past_declines.",
+            "default": 0
+          },
+          "targets_event_activity": {
+            "type": "boolean",
+            "title": "Targets Event Activity",
+            "description": "It acts on the activity the event is about.",
+            "default": false
+          },
+          "direct_emotion_links": {
+            "type": "integer",
+            "title": "Direct Emotion Links",
+            "description": "0-2: the user's emotion MANAGES it and the robot's emotion MOTIVATES it, with no hop.",
+            "default": 0
           }
         },
         "additionalProperties": false,

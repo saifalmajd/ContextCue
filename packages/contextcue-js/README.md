@@ -39,7 +39,7 @@ const w = await cc.whatIf(
   { robot_id: "aria", event: { type: "user_expresses_boredom" }, user_emotion: "boredom", robot_states: ["low_battery"] },
   { robot_states: ["available"] },
 );
-console.log(w.diff.chosen_before, "->", w.diff.chosen_after); // suggest_memory_game -> suggest_walk
+console.log(w.diff.chosen_before, "->", w.diff.chosen_after); // suggest_reading -> suggest_walk
 
 // Enrichment
 await cc.recordExperience({

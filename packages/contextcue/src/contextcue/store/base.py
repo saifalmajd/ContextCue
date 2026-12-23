@@ -148,6 +148,13 @@ class GraphStore(Protocol):
 
     def query_experience_pathway(self, robot_id: str, context: str) -> list[ExperienceHit]: ...
 
+    def count_declines(self, robot_id: str, context: str, strategy_ids: list[str]) -> dict[str, int]:
+        """How often the user declined each strategy in a past experience of the robot in ``context``.
+
+        Strategies never declined are left out.
+        """
+        ...
+
     # feasibility constraints
     def query_limits(self, state_ids: list[str], strategy_ids: list[str]) -> list[LimitRecord]: ...
 
