@@ -16,10 +16,10 @@ def test_demo_prints_three_decisions_with_traces(capsys: pytest.CaptureFixture[s
     out = capsys.readouterr().out
     for s in SCENARIOS:
         assert s.title in out
-    for chosen in ["guide_step_by_step", "acknowledge_choice", "suggest_memory_game"]:
+    for chosen in ["guide_step_by_step", "acknowledge_choice", "suggest_reading"]:
         assert f"chosen   : {chosen}" in out
     assert "right_to_decline" in out and "pathway query results" in out
-    assert "suggest_memory_game -> suggest_walk" in out
+    assert "suggest_reading -> suggest_walk" in out
 
 
 def test_demo_json(capsys: pytest.CaptureFixture[str]) -> None:

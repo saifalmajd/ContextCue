@@ -533,10 +533,6 @@ def build_app(services: Services) -> gr.Blocks:
                                 ),
                                 "reply_language",
                             )
-                            p_short = lab.add(
-                                gr.Slider(1, 10, value=cfg.shortlist_size, step=1, label=t(en, "shortlist")),
-                                "shortlist",
-                            )
                         with gr.Row(equal_height=True):
                             p_llm = lab.add(
                                 gr.Checkbox(
@@ -773,9 +769,9 @@ def build_app(services: Services) -> gr.Blocks:
         def on_apply(*args: Any) -> tuple[Any, ...]:
             n = len(cfg.goals)
             prios, rest = args[:n], args[n:]
-            (rows, states, reply_lang, short, use_llm, model, preset, active, s, lng) = rest
+            (rows, states, reply_lang, use_llm, model, preset, active, s, lng) = rest
             try:
-                apply_profile(services, s, prios, _rows(rows), reply_lang, short, use_llm, model, states or [])
+                apply_profile(services, s, prios, _rows(rows), reply_lang, use_llm, model, states or [])
                 apply_interests(s, preset or "graph", active or [])
             except Exception as err:
                 return t(lng, "msg_error", error=err), gr.update(), gr.update(), gr.update(), s
@@ -798,7 +794,6 @@ def build_app(services: Services) -> gr.Blocks:
                 std_table,
                 p_states,
                 p_lang,
-                p_short,
                 p_llm,
                 p_model,
                 p_preset,

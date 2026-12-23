@@ -165,6 +165,10 @@ export interface RankEntry {
   caution_severity: number;
   pathway_count: number;
   concerned_goals_served: number;
+  past_declines: number;
+  support: number;
+  targets_event_activity: boolean;
+  direct_emotion_links: number;
 }
 
 export interface JudgeVerdict {

@@ -1,13 +1,13 @@
-"""The three LLM steps of a turn: read the situation, choose, and speak.
+"""The steps of a turn: read the situation, take the engine's choice, and speak.
 
-1. :func:`extract` reads what the user said (and what the robot observed) and
-   returns a structured situation: the event type, the user's emotion and the
-   OCC appraisal variables. Every id is checked against the catalogues.
-2. :func:`select` lets the LLM choose among the engine's best *feasible*
-   candidates, reasoning with the OCC appraisal. It can never pick a strategy
-   the engine excluded: safety stays in the symbolic layer.
-3. :func:`narrate` writes the robot's reply and an explanation of the choice,
-   grounded in facts taken from the appraisal and the engine's trace.
+1. :func:`extract` (LLM) reads what the user said (and what the robot observed)
+   and returns a structured situation: the event type, the user's emotion and
+   the OCC appraisal variables. Every id is checked against the catalogues.
+2. :func:`select` takes the strategy the engine ranked first. The choice stays
+   in the knowledge-based system, where every step of it is in the trace; the
+   LLM never chooses. :func:`ranking_reason` says why it came first.
+3. :func:`narrate` (LLM) writes the robot's reply and an explanation of the
+   choice, grounded in facts taken from the appraisal and the engine's trace.
 
 In a conversation, :func:`extract` may also answer that the user is only making
 small talk (:data:`SMALL_TALK`). Then :func:`chat` writes a short reply that
@@ -160,130 +160,80 @@ def extract(
 # --------------------------------------------------------------------------- 2. selection
 
 
-class LLMChoice(_Model):
-    strategy: str = Field(description="Id of the chosen strategy, one of the candidates.")
-    rationale: str = Field(description="Two or three sentences linking the choice to the appraisal.")
-
-
 class Selection(_Model):
-    """Which strategy the robot uses, and who chose it."""
+    """Which strategy the robot uses. The engine chose it; ``rationale`` says why it ranked first."""
 
     strategy: str
-    chosen_by: Literal["llm", "engine"]
+    chosen_by: Literal["engine"] = "engine"
     rationale: str
-    shortlist: list[str]
-    engine_choice: str
+    runner_up: str | None = Field(default=None, description="The engine's second feasible candidate, if any.")
 
 
-def shortlist(decision: Decision, size: int) -> list[Candidate]:
-    """The engine's best ``size`` feasible candidates, in rank order, plus any tied with the last one.
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
 
-    The engine breaks ties by strategy id, which says nothing about the
-    situation. Candidates with the same ranking keys as the last one kept are
-    therefore all offered to the LLM: telling them apart is its job.
+
+def demoted_by_declines(decision: Decision) -> list[tuple[str, int]]:
+    """Strategies ranked below the chosen one although as many pathways propose them, because the user declined them.
+
+    Returns ``(strategy, times declined)`` pairs, in rank order.
     """
-    feasible = [c for c in ([decision.chosen] if decision.chosen else []) + decision.alternatives if c.rank]
-    feasible.sort(key=lambda c: c.rank or 0)
-    keys = {
-        r.strategy: (r.caution_severity, r.pathway_count, r.concerned_goals_served)
-        for r in decision.trace.ordering.ranked
-    }
-    out = feasible[:size]
-    if out:
-        last = keys[out[-1].id]
-        out += [c for c in feasible[size:] if keys[c.id] == last]
-    return out
+    ranked = decision.trace.ordering.ranked
+    chosen = decision.chosen
+    first = next((r for r in ranked if chosen and r.strategy == chosen.id), None)
+    if first is None:
+        return []
+    return [
+        (r.strategy, r.past_declines)
+        for r in ranked
+        if r.strategy != first.strategy and r.past_declines and r.pathway_count >= first.pathway_count
+    ]
 
 
-_SELECT_SYSTEM = """You are the decision module of {robot}, a social robot that assists an older adult at home.
-A symbolic engine has already filtered the robot's communication strategies: every candidate below is safe and
-feasible. Choose the one that best fits the situation, using the robot's OCC appraisal (its emotion, the goals at
-stake, the user's fortune and the standards involved) and the user's emotion. Respect the user's right to decline.
-When the situation names a cause (a person, an activity, a need), prefer the candidate that addresses that cause
-over a generic distraction. Otherwise prefer the engine's ranking unless the appraisal gives a clear reason to
-choose differently. Write the rationale in {language}, in plain words: name strategies, goals and
-emotions as a person would, not by their ids."""
+def ranking_reason(decision: Decision) -> str:
+    """Why the chosen strategy ranked above the next one: the first ordering key that tells them apart.
 
-
-def _candidate_view(c: Candidate) -> dict[str, object]:
-    return {
-        "id": c.id,
-        "engine_rank": c.rank,
-        "kind": c.kind,
-        "focus": c.focus,
-        "description": c.description,
-        "proposed_by": c.pathways,
-        "goals_served": c.concerned_goals_served,
-        "cautions": [f.detail for f in c.cautions],
-    }
-
-
-def select(
-    llm: LLMClient | None,
-    cfg: AgentConfig,
-    decision: Decision,
-    appraisal: AppraisalResult | None,
-    situation: str,
-    log: CallLog,
-) -> Selection | None:
-    """Choose among the engine's shortlist; fall back to the engine's choice."""
-    short = shortlist(decision, cfg.shortlist_size)
-    if not short:
-        return None
-    ids = [c.id for c in short]
-    engine_choice = ids[0]
-    fallback = Selection(
-        strategy=engine_choice,
-        chosen_by="engine",
-        rationale=decision.summary,
-        shortlist=ids,
-        engine_choice=engine_choice,
-    )
-    if llm is None or len(short) == 1:
-        return fallback
-
-    appraisal_view = (
-        {
-            "robot_emotion": appraisal.robot_emotion,
-            "occ_emotions": [e.model_dump() for e in appraisal.emotions],
-        }
-        if appraisal
-        else {"robot_emotion": decision.robot_emotion.id if decision.robot_emotion else None}
-    )
-    user_emotion = decision.trace.resolved.user_emotion
-    prompt = json.dumps(
-        {
-            "situation": situation,
-            "user_emotion": user_emotion.id if user_emotion else None,
-            "appraisal": appraisal_view,
-            "candidates": [_candidate_view(c) for c in short],
-        },
-        ensure_ascii=False,
-        indent=1,
-    )
-
-    def check(x: LLMChoice) -> list[str]:
-        return [] if x.strategy in ids else [f"strategy {x.strategy!r} is not one of the candidates {ids}"]
-
-    try:
-        choice = ask_json(
-            llm,
-            "select",
-            _SELECT_SYSTEM.format(robot=cfg.robot_name, language=cfg.language),
-            prompt,
-            LLMChoice,
-            log,
-            check,
+    Strategies that would have ranked higher but for the user's past declines are named too.
+    """
+    ranked = decision.trace.ordering.ranked
+    chosen = decision.chosen
+    if chosen is None:
+        return decision.summary
+    first = next((r for r in ranked if r.strategy == chosen.id), None)
+    others = [r for r in ranked if r.strategy != chosen.id]
+    if first is None or not others:
+        return f"{chosen.id} was the only feasible strategy."
+    a, b = first, others[0]
+    activity = decision.trace.resolved.event.target_activity
+    if a.caution_severity != b.caution_severity:
+        why = f"{a.strategy} raises fewer cautions than {b.strategy}."
+    elif a.targets_event_activity != b.targets_event_activity:
+        why = f"{a.strategy} acts on the activity this is about ({activity}); {b.strategy} does not."
+    elif a.support != b.support:
+        why = (
+            f"{a.strategy} is better supported than {b.strategy}: "
+            f"{_plural(a.pathway_count, 'reasoning pathway')} against {b.pathway_count}."
         )
-    except (LLMOutputError, LLMUnavailableError):  # bad answers or every provider down: the engine decides
-        return fallback
-    return Selection(
-        strategy=choice.strategy,
-        chosen_by="llm",
-        rationale=choice.rationale,
-        shortlist=ids,
-        engine_choice=engine_choice,
-    )
+    elif a.direct_emotion_links != b.direct_emotion_links:
+        why = (
+            f"{a.strategy} answers the emotions more directly than {b.strategy} "
+            f"({_plural(a.direct_emotion_links, 'direct link')} against {b.direct_emotion_links})."
+        )
+    elif a.concerned_goals_served != b.concerned_goals_served:
+        why = f"{a.strategy} serves more of the goals the event concerns than {b.strategy}."
+    else:
+        why = f"{a.strategy} and {b.strategy} tie on every criterion; {a.strategy} comes first by name."
+    for sid, n in demoted_by_declines(decision):
+        why += f" {sid} would rank higher, but the user declined it {_plural(n, 'time')} before in this context."
+    return why
+
+
+def select(decision: Decision) -> Selection | None:
+    """The engine's choice, with the reason it ranked first. ``None`` when nothing was feasible."""
+    if decision.chosen is None:
+        return None
+    runner_up = next((r.strategy for r in decision.trace.ordering.ranked if r.strategy != decision.chosen.id), None)
+    return Selection(strategy=decision.chosen.id, rationale=ranking_reason(decision), runner_up=runner_up)
 
 
 # --------------------------------------------------------------------------- 3. narration
@@ -312,14 +262,17 @@ def explanation_facts(decision: Decision, appraisal: AppraisalResult | None, sel
     chosen = next(
         c for c in ([decision.chosen] if decision.chosen else []) + decision.alternatives if c.id == selection.strategy
     )
+    rank = next((r for r in decision.trace.ordering.ranked if r.strategy == chosen.id), None)
     facts.append(f"I chose: {chosen.description}")
     facts.append(f"It was proposed by the {' and '.join(chosen.pathways)} reasoning in my knowledge graph.")
     if chosen.concerned_goals_served:
         facts.append(f"It serves my goals: {', '.join(chosen.concerned_goals_served)}.")
     for f in chosen.cautions:
         facts.append(f"Caution: {f.detail}.")
-    if selection.chosen_by == "llm" and selection.strategy != selection.engine_choice:
-        facts.append(f"I preferred it to {selection.engine_choice} because: {selection.rationale}")
+    if rank and rank.past_declines:
+        facts.append(f"The user declined it {_plural(rank.past_declines, 'time')} before in this context.")
+    if selection.runner_up:
+        facts.append(f"Why it came first: {selection.rationale}")
     for c in decision.alternatives:
         if c.verdict == "excluded" and c.type != "maladaptive":
             facts.append(f"I did not choose {c.id}: {'; '.join(f.detail for f in c.exclusions)}.")
@@ -426,95 +379,5 @@ def narrate(
             Narration,
             log,
         )
-    except (LLMOutputError, LLMUnavailableError):  # bad answers or every provider down: the engine decides
+    except (LLMOutputError, LLMUnavailableError):  # bad answers or every provider down: the template speaks
         return fallback
-
-
-# --------------------------------------------------------------------------- 2+3 in one call, for conversation
-
-
-class ChoiceAndReply(_Model):
-    strategy: str = Field(description="Id of the chosen strategy, one of the candidates.")
-    rationale: str = Field(description="One or two sentences linking the choice to the appraisal.")
-    reply: str = Field(description="What the robot says to the user now, following the chosen strategy.")
-    explanation: str = Field(description="Why the robot acted this way, in the first person, for the user.")
-
-
-_CHOOSE_AND_SAY_SYSTEM = (
-    _SELECT_SYSTEM
-    + """
-Then, as the voice of {robot}, write 'reply' and 'explanation' in the language of 'user_said' (if it is empty, in
-{language}). 'reply' is what you say to the user now, following the strategy you chose and never pushing an activity
-the user declined. 'explanation' is shown on screen, not spoken: in the first person and in two sentences, why you
-acted this way, using only the facts and the chosen candidate's details; do not add new facts.
-"""
-    + SPOKEN_STYLE
-)
-
-
-def choose_and_say(
-    llm: LLMClient,
-    cfg: AgentConfig,
-    decision: Decision,
-    appraisal: AppraisalResult | None,
-    situation: str,
-    text: str | None,
-    log: CallLog,
-    history: Sequence[tuple[str, str]] = (),
-) -> tuple[Selection, Narration] | None:
-    """Choose among the shortlist and write the reply in one call, to answer sooner in a conversation.
-
-    The choice is checked exactly as in :func:`select`: it must be one of the engine's feasible shortlist. Returns
-    ``None`` when there is no choice to make (fewer than two candidates) or the answer stays invalid, so the caller
-    falls back to the separate steps. :class:`LLMUnavailableError` is raised, not swallowed, so that a model that did
-    not answer is not asked twice more.
-    """
-    short = shortlist(decision, cfg.shortlist_size)
-    if len(short) < 2:
-        return None
-    ids = [c.id for c in short]
-    base = explanation_facts(decision, appraisal, None)[:-1]  # without "no strategy was feasible"
-    excluded = [
-        f"I did not choose {c.id}: {'; '.join(f.detail for f in c.exclusions)}."
-        for c in decision.alternatives
-        if c.verdict == "excluded" and c.type != "maladaptive"
-    ]
-    user_emotion = decision.trace.resolved.user_emotion
-    prompt = json.dumps(
-        {
-            "conversation_so_far": _history(history),
-            "user_said": text,
-            "situation": situation,
-            "user_emotion": user_emotion.id if user_emotion else None,
-            "appraisal": {
-                "robot_emotion": appraisal.robot_emotion,
-                "occ_emotions": [e.model_dump() for e in appraisal.emotions],
-            }
-            if appraisal
-            else {"robot_emotion": decision.robot_emotion.id if decision.robot_emotion else None},
-            "candidates": [_candidate_view(c) for c in short],
-            "facts": base + excluded,
-        },
-        ensure_ascii=False,
-        indent=1,
-    )
-
-    def check(x: ChoiceAndReply) -> list[str]:
-        return [] if x.strategy in ids else [f"strategy {x.strategy!r} is not one of the candidates {ids}"]
-
-    try:
-        out = ask_json(
-            llm,
-            "choose_and_say",
-            _CHOOSE_AND_SAY_SYSTEM.format(robot=cfg.robot_name, language=cfg.language),
-            prompt,
-            ChoiceAndReply,
-            log,
-            check,
-        )
-    except LLMOutputError:  # an unavailable model is the caller's to handle: it should not be asked again
-        return None
-    selection = Selection(
-        strategy=out.strategy, chosen_by="llm", rationale=out.rationale, shortlist=ids, engine_choice=ids[0]
-    )
-    return selection, Narration(reply=out.reply, explanation=out.explanation)

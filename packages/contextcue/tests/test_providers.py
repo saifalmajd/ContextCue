@@ -191,6 +191,7 @@ def test_only_offered_models_are_allowed(monkeypatch: pytest.MonkeyPatch) -> Non
 
 def test_make_llm(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/claude")
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)  # a key in the developer's shell must not leak in
     assert make_llm("demo").name == "scripted-demo"
     assert make_llm("claude:opus").name == "claude-code:opus"
     assert make_llm("ollama:qwen3:8b", {}).name == "ollama:qwen3:8b"

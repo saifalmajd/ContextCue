@@ -17,7 +17,7 @@ pip install -e "packages/contextcue[ui,llm,voice,dev]"    # [voice] is optional:
 contextcue demo --store memory
 ```
 
-Three scenarios with full traces: a sad user asks for help (`guide_step_by_step`), the user declines gardening (`acknowledge_choice`), the battery is low (`suggest_memory_game`, and `suggest_walk` once the battery is back).
+Three scenarios with full traces: a sad user asks for help (`guide_step_by_step`), the user declines gardening (`acknowledge_choice`), the battery is low (`suggest_reading`: the memory game has as much support but was declined before; `suggest_walk` once the battery is back).
 
 ## 2. The interface, typed
 
@@ -27,7 +27,7 @@ contextcue-ui --store memory --offline-demo --stt simulated
 
 Open <http://127.0.0.1:7860>. `--offline-demo` replaces the LLM with a scripted one that knows the three demo sentences, in English and Italian.
 
-1. **Conversation tab.** Click the example "My daughter just called, she can't come on Sunday anymore." and **Send**. Point at the result: the robot's OCC emotion (pity → sadness), the strategy (*Suggest a video call*, chosen by the LLM among the engine's feasible candidates), what was excluded and why (the comforting gesture: the robot has no arms), and the **Full trace**.
+1. **Conversation tab.** Click the example "My daughter just called, she can't come on Sunday anymore." and **Send**. Point at the result: the robot's OCC emotion (pity → sadness), the strategy (*Suggest a video call*, the engine's rank 1, with the reason it came first), what was excluded and why (the comforting gesture: the robot has no arms), and the **Full trace**.
 2. Switch **Language** to *Italiano*: the page, the trace and the replies follow.
 
 ## 3. A hands-free conversation (the call page)

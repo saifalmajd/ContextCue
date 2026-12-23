@@ -7,7 +7,7 @@ flowchart LR
     mic["Push to talk<br/>(browser, robot or file)"] --> checks{"no audio · silence<br/>too long?"}
     checks -- yes --> msg["Short spoken message<br/>no decision"]
     checks -- no --> stt["Speech to text<br/>Whisper (local) or simulated"]
-    stt --> chat["chat_turn: the same path as typing<br/>LLM reads → OCC appraisal → engine filters → LLM picks among feasible → reply"]
+    stt --> chat["chat_turn: the same path as typing<br/>LLM reads → OCC appraisal → engine filters and ranks → LLM writes the reply"]
     chat --> tts["Text to speech<br/>say · espeak-ng · simulated"]
     tts --> out["Browser player<br/>or robot.speak"]
     out --> stop["robot.stop()<br/>always, also on disconnect"]
@@ -56,7 +56,7 @@ The page refuses WebSocket connections from other web pages (a different `Origin
 
 ### Choosing the language model
 
-The model only writes Aria's words: it reads the situation, picks among the options the engine already found safe, and phrases the reply. Whichever model is used, it cannot bring back an option the robot's rules excluded.
+The model only reads the situation and writes Aria's words; the engine chooses what she does. Whichever model is used, it cannot change the decision or bring back an option the robot's rules excluded.
 
 Pick it when starting the page, or per call in **Settings → Model**. The settings list every provider, grey out the ones this computer cannot use (with what to set up), and offer each provider's models as chips. The choice applies to that call only and is remembered by the browser; the "Offline demo" tag and the privacy line follow it. The page never asks for a key: keys stay in the environment.
 
@@ -72,7 +72,7 @@ Pick it when starting the page, or per call in **Settings → Model**. The setti
 
 `--model` names the model for `--llm`, for example `contextcue-call --llm claude --model sonnet`.
 
-**Claude with your Claude Code login.** `--llm claude` runs the `claude` command you already use, once per step (`claude -p`), so the request goes out under your own sign-in and counts toward your Claude plan's usage limits, as when you use Claude Code yourself. ContextCue never reads Claude Code's credentials or calls the API with them: only the installed command does. Each run has no tools, no MCP servers, no settings files and no saved session, starts in an empty folder, and gets only the step's system prompt and text. `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are removed from its environment, so a key in your shell is never billed by mistake. Three things keep a call quick. The command takes about 2 s to start, so two `claude` processes per model are started ahead of time (`CONTEXTCUE_CLAUDE_WARM`, 0–4, default 2) and each answers one request only, then ends, so nothing carries over between requests; they are replaced in the background and renewed before they are eight minutes old, a model nobody has used for ten minutes lets its processes end, and a request that finds none ready starts the command as before. Each waiting process takes about 100 MB of memory. In a call, small talk comes back with its reply in the first request, and for a decision one request both chooses among the engine's shortlist (checked against it exactly as before) and writes the reply, so a turn needs one request for small talk and two for a decision, not three. If the model does not answer, the engine's choice and the template reply are used at once, without asking it again.
+**Claude with your Claude Code login.** `--llm claude` runs the `claude` command you already use, once per step (`claude -p`), so the request goes out under your own sign-in and counts toward your Claude plan's usage limits, as when you use Claude Code yourself. ContextCue never reads Claude Code's credentials or calls the API with them: only the installed command does. Each run has no tools, no MCP servers, no settings files and no saved session, starts in an empty folder, and gets only the step's system prompt and text. `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are removed from its environment, so a key in your shell is never billed by mistake. Three things keep a call quick. The command takes about 2 s to start, so two `claude` processes per model are started ahead of time (`CONTEXTCUE_CLAUDE_WARM`, 0–4, default 2) and each answers one request only, then ends, so nothing carries over between requests; they are replaced in the background and renewed before they are eight minutes old, a model nobody has used for ten minutes lets its processes end, and a request that finds none ready starts the command as before. Each waiting process takes about 100 MB of memory. In a call, small talk comes back with its reply in the first request, and a decision takes two (reading, then the reply; the engine chooses, not the model). If the model does not answer, the engine's choice and the template reply are used at once, without asking it again.
 
 Measured with Haiku only (Sonnet and Opus were not timed again) on the development machine, which other work kept loaded:
 

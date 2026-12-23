@@ -1,23 +1,25 @@
 # Agent layer: OCC appraisal and LLM
 
-The engine is deterministic and has no language layer: it needs a structured context and does not write the robot's reply. At the meeting on 14 December we were asked for three more things: an LLM that decides the behaviour using the OCC rules, explanations as the main focus, and an emotional appraisal that is more than a fixed table. The agent layer (`contextcue.agent`) adds them on top of the engine without changing it.
+The engine is deterministic and has no language layer: it needs a structured context and does not write the robot's reply. At the meeting on 14 December we were asked for three more things: an LLM in the loop with the OCC rules, explanations as the main focus, and an emotional appraisal that is more than a fixed table. The agent layer (`contextcue.agent`) adds them on top of the engine.
+
+After the first review (22 December) the choice moved back into the knowledge-based system: the LLM used to choose among the engine's best candidates, and now it only reads the user and puts the engine's decision into words, so the decision stays explainable.
 
 ```text
 user text ──► extract (LLM) ──► OCC appraisal (rules) ──► engine.decide (graph)
                                                                │
-          reply + explanation (LLM) ◄── choice among the feasible candidates (LLM)
+          reply + explanation (LLM) ◄──── the engine's first-ranked strategy
 ```
 
-The engine stays the safety layer. It alone decides which strategies are feasible, and the LLM only chooses among them. Like the server and the MCP wrapper, the agent depends on the core and the core never imports it (`tests/test_package.py`).
+The engine decides. It filters the strategies and ranks the feasible ones, and the robot uses the first. The LLM never chooses. Like the server and the MCP wrapper, the agent depends on the core and the core never imports it (`tests/test_package.py`).
 
 ## The four steps
 
 1. **Extraction (LLM).** The model reads what the user said and what the robot observed. It returns the event type, the target activity, the user's emotion (one of the 32), the activities the user declined, and the OCC appraisal variables. Every id is checked against the catalogues. A wrong answer gets one retry with the error in the prompt, and a second failure raises `LLMOutputError`.
 2. **OCC appraisal (rules, no LLM).** `appraise(frame, goals, standards)` turns the appraisal variables into OCC emotions, picks the dominant one, and maps it to a Plutchik emotion. That emotion is passed to the engine as `robot_emotion`, so it replaces the fixed `ELICITS` edge. The same frame always gives the same emotions.
-3. **Choice (LLM).** The model sees the engine's best feasible candidates: their kind, description, pathways, goals served and cautions. It also sees the appraisal and the user's emotion, and chooses one. If it names a strategy that is not in the list, answers badly twice, or every provider is down, the engine's rank 1 is used.
+3. **Choice (engine, no LLM).** `select(decision)` takes the engine's rank 1. `ranking_reason(decision)` says why it came before the second: the first ordering key that tells them apart (fewer cautions, the event's own activity, more support, more direct emotion links, more goals served), and which strategies would have ranked higher but for the user's past declines. That sentence goes into the facts of the explanation.
 4. **Narration (LLM).** The model writes the robot's reply and an explanation in the first person. It may use only the facts listed by `explanation_facts`, which come from the appraisal and the engine's trace: the event, the robot's emotion and why, the pathways, the goals served, the cautions, and the strategies excluded and why. Without an LLM, after a bad answer, or when every provider is down, the reply is the strategy's description and the explanation is the list of facts.
 
-`Agent.feedback(turn, outcome, emotional_load)` records the finished turn as an Experience through `record_experience`. This is the paper's Situation to Experience step, so the next decision can use what happened.
+`Agent.feedback(turn, outcome, emotional_load)` records the finished turn as an Experience through `record_experience`. This is the paper's Situation to Experience step, so the next decision can use what happened: an accepted strategy gains the experience pathway, and a declined one loses one point of support in that context. Each feedback carries the time it was given, so the same sentence declined twice counts twice.
 
 ## The OCC rules
 
@@ -70,9 +72,16 @@ Some choices are deliberate:
 - the robot keeps its commitments;
 - the robot never pressures the user.
 
-## Choosing among the candidates
+## How the engine ranks
 
-The LLM gets the engine's first `shortlist_size` feasible candidates (3 by default). It also gets every candidate that ties with the last of them on the engine's ranking keys. The engine breaks those ties by strategy id, which says nothing about the situation, so telling them apart is the LLM's job. For example, when the user misses a medication, ten candidates tie on all three keys, and `remind_medication` would be fourth only because of the alphabet.
+The ranking keys were chosen so that the cases the LLM used to settle are settled by the graph:
+
+| Situation | Rank 1 | Deciding key |
+|---|---|---|
+| The user missed a pill | `remind_medication` | it acts on the event's activity (medication); before, ten candidates tied and it was fourth by name |
+| The robot forgot a reminder | `apologize_and_repair` | remorse `MOTIVATES` it and it `MANAGES` the user's annoyance, both directly |
+| A family visit was cancelled | `suggest_video_call_family` | three pathways; after two declines it drops below music |
+| The user is bored, battery low | `suggest_reading` | the memory game has as many pathways but was declined in a past leisure experience |
 
 ## Running it
 
@@ -87,7 +96,7 @@ contextcue-agent --store memory demo --json     # the full turn: extraction, app
 
 ### Which LLM
 
-The default is Gemini (`gemini-3.5-flash-lite`, free tier); set `CONTEXTCUE_GEMINI_MODEL` to change the model. One turn makes three calls (reading, choice, reply), plus one when an answer has to be redone.
+The default is Gemini (`gemini-3.5-flash-lite`, free tier); set `CONTEXTCUE_GEMINI_MODEL` to change the model. One turn makes two calls (reading, reply), plus one when an answer has to be redone.
 
 Busy or rate-limited answers (HTTP 429, 500, 503, 504) are retried after 2, 5 and 10 seconds. If more than one provider is configured, the next one takes over instead, so a Gemini outage during a demo does not stop the robot. `OpenAICompatibleClient` covers every provider with an OpenAI-style API:
 
@@ -127,10 +136,12 @@ Agent(Engine(MemoryStore.from_seed())).decide(
 
 ## Open points
 
-These are things to agree on, between us and with Maria Grazia, plus one that is done:
+These are things to agree on, between us and with Maria Grazia, plus some that are settled:
 
+- **Who chooses (settled, 22 December).** The knowledge-based system: the engine's rank 1. The LLM reads and speaks.
+- **The user in the ontology (settled, 22 December).** The user stays in the configuration for now.
 - **Standards in the ontology.** They are configuration for now. A `Standard` class, with an `UPHOLDS` or `VIOLATES` edge from events, would put them in the graph and in the trace.
 - **Seed content for the appraisal (done).** Every Plutchik emotion the OCC rules can produce now motivates at least one strategy (a test checks it). For example, remorse motivates `apologize_and_repair` and disapproval motivates the gentle reminders. The seed also has an event for the robot's own mistakes, `robot_failed_commitment`, which elicits remorse. A real Gemini run showed the gap: the user blamed the robot for a missed reminder, and the graph had neither a matching event nor an apology strategy.
 - **Goals from the store.** `GraphStore` has no call that lists a robot's goals with their priority, so `AgentConfig.from_seed()` reads them from the seed. A `get_goals(robot_id)` method would let the agent read them from Neo4j.
-- **Which LLM.** Gemini as in the paper, with Groq or a local Ollama as fallback. Only the client changes.
-- **Determinism.** The engine is deterministic and the appraisal rules are too, but the LLM steps are not. Every exchange is kept in `AgentTurn.exchanges`, and each step falls back to the engine when the answer is not valid.
+- **Which LLM (settled, 22 December).** Both are fine: Gemini when the user agrees that an external service processes their words, Qwen through Ollama when the data must stay on the machine, and for testing.
+- **Determinism.** The engine, the appraisal rules and the choice are deterministic; the two LLM steps (reading and wording) are not. Every exchange is kept in `AgentTurn.exchanges`, and the wording falls back to a template when the answer is not valid.

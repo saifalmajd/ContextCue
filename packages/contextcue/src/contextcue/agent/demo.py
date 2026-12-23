@@ -26,14 +26,12 @@ class Scenario:
     observations: list[str] = field(default_factory=list)
     # What the scripted LLM answers for each step.
     extraction: dict[str, Any] = field(default_factory=dict)
-    choice: str | None = None
-    rationale: str = ""
+    choice: str | None = None  # the strategy the engine ranks first
     reply: str = ""
     explanation: str = ""
     # Italian version, used when the robot replies in Italian
     text_it: str = ""
     reading_it: str = ""
-    rationale_it: str = ""
     reply_it: str = ""
     explanation_it: str = ""
 
@@ -59,15 +57,11 @@ SCENARIOS: list[Scenario] = [
             "reading": "The user skipped a dose and is worried; their health may suffer if it is not taken.",
         },
         choice="remind_medication",
-        rationale="My fear is about the user's health in the next hours, so the most useful thing is a gentle "
-        "reminder; the slight reproach must not turn into blame.",
         reply="Don't worry, it happens. Shall we take it now, with a glass of water?",
         explanation="I reminded you because missing a dose can affect your health, and looking after your "
         "well-being is my main goal. I kept it gentle: forgetting is normal.",
         text_it="Oh no, la pastiglia di stamattina... me ne sono completamente dimenticato.",
         reading_it="L'utente ha saltato una dose ed è preoccupato; la sua salute potrebbe risentirne.",
-        rationale_it="La mia paura riguarda la salute dell'utente nelle prossime ore, quindi la cosa più utile è "
-        "un promemoria gentile; il lieve biasimo non deve diventare un rimprovero.",
         reply_it="Non si preoccupi, capita. La prendiamo adesso, con un bicchiere d'acqua?",
         explanation_it="Gliel'ho ricordato perché saltare una dose può fare male alla salute, e il suo benessere è "
         "il mio obiettivo principale. L'ho fatto con gentilezza: dimenticare è normale.",
@@ -91,15 +85,11 @@ SCENARIOS: list[Scenario] = [
             "reading": "The user was looking forward to the visit and is sad that it was cancelled.",
         },
         choice="suggest_video_call_family",
-        rationale="I feel sorry for the user and their social engagement is hindered; a video call keeps the "
-        "contact with the daughter alive, and it was accepted in a similar situation before.",
         reply="I'm sorry, I know you were waiting for her. Would you like to call her on video, just to say hello?",
         explanation="I suggested a video call because the visit mattered to you and keeping in touch with your "
         "family is one of my goals. Last time a call helped in a similar moment.",
         text_it="Ha appena chiamato mia figlia, domenica non può più venire.",
         reading_it="L'utente aspettava la visita ed è triste perché è saltata.",
-        rationale_it="Mi dispiace per l'utente e la sua vita sociale ne risente; una videochiamata mantiene vivo "
-        "il contatto con la figlia, e in una situazione simile era stata accettata.",
         reply_it="Mi dispiace, so che la aspettava. Le va di chiamarla in video, anche solo per un saluto?",
         explanation_it="Le ho proposto una videochiamata perché la visita era importante per lei e restare in "
         "contatto con la famiglia è uno dei miei obiettivi. L'ultima volta una chiamata l'aveva aiutata.",
@@ -123,15 +113,11 @@ SCENARIOS: list[Scenario] = [
             "reading": "The user does not want to garden today and is a little annoyed by the suggestion.",
         },
         choice="acknowledge_choice",
-        rationale="Saying no is the user's right and I appraise it as legitimate; acknowledging it without "
-        "pressure is the best fit.",
         reply="Of course, no problem. Just tell me if you feel like doing something later.",
         explanation="You said no, and that is your choice to make, so I did not insist. I also avoided "
         "suggesting a walk, because my battery is low.",
         text_it="No grazie, oggi il giardinaggio non mi va.",
         reading_it="L'utente oggi non vuole fare giardinaggio ed è un po' infastidito dalla proposta.",
-        rationale_it="Dire di no è un diritto dell'utente e lo valuto come legittimo; prenderne atto senza "
-        "insistere è la scelta migliore.",
         reply_it="Certo, nessun problema. Mi dica pure se più tardi le va di fare qualcosa.",
         explanation_it="Ha detto di no, ed è una sua scelta, quindi non ho insistito. Ho anche evitato di proporre "
         "una passeggiata, perché ho la batteria scarica.",
@@ -243,7 +229,7 @@ def scripted_llm() -> ScriptedLLM:
         if task == "chat":
             return {"reply": small_talk_reply(_user_said(prompt))}
         try:
-            s, spoke_italian = find(_user_said(prompt) if task in ("narrate", "choose_and_say") else prompt)
+            s, spoke_italian = find(_user_said(prompt) if task == "narrate" else prompt)
         except KeyError:
             said = prompt.rsplit('"""', 2)[-2] if prompt.count('"""') >= 2 else prompt
             if task == "extract" and SMALL_TALK_MARK in system and is_small_talk(said):
@@ -251,20 +237,9 @@ def scripted_llm() -> ScriptedLLM:
             raise OutsideScriptError(
                 "the scripted demo LLM only knows the demo situations and a little small talk"
             ) from None
-        italian = spoke_italian if task in ("narrate", "choose_and_say") else ("in Italian" in system)
+        italian = spoke_italian if task == "narrate" else ("in Italian" in system)
         if task == "extract":
             return {**s.extraction, "reading": s.reading_it} if italian else s.extraction
-        if task == "select":
-            return {"strategy": s.choice, "rationale": s.rationale_it if italian else s.rationale}
-        if task == "choose_and_say":
-            if italian:
-                return {
-                    "strategy": s.choice,
-                    "rationale": s.rationale_it,
-                    "reply": s.reply_it,
-                    "explanation": s.explanation_it,
-                }
-            return {"strategy": s.choice, "rationale": s.rationale, "reply": s.reply, "explanation": s.explanation}
         if italian:
             return {"reply": s.reply_it, "explanation": s.explanation_it}
         return {"reply": s.reply, "explanation": s.explanation}
@@ -290,9 +265,8 @@ def render(turn: AgentTurn, title: str) -> str:
     for c in excluded:
         out.append(f"  excluded       : {c.id:<26} {'; '.join(f.detail for f in c.exclusions)}")
     if turn.selection:
-        out.append(f"  shortlist      : {', '.join(turn.selection.shortlist)} (engine rank order)")
-        out.append(f"  chosen         : {turn.selection.strategy} (by {turn.selection.chosen_by})")
-        out.append(f"  rationale      : {turn.selection.rationale}")
+        out.append(f"  chosen         : {turn.selection.strategy} (by the {turn.selection.chosen_by})")
+        out.append(f"  why first      : {turn.selection.rationale}")
     out.append(f'  robot says     : "{turn.reply}"')
     out.append(f"  explanation    : {turn.explanation}")
     return "\n".join(out)
