@@ -22,7 +22,8 @@ from contextcue.agent import (
 )
 from contextcue.agent.appraisal import DEFAULT_STANDARDS, TIE_ORDER, level
 from contextcue.agent.cli import main as agent_main
-from contextcue.agent.steps import Extraction, shortlist
+from contextcue.agent.demo import SCENARIOS
+from contextcue.agent.steps import Extraction
 
 GOALS = {"goal_well_being": "high", "goal_autonomy": "high", "goal_social_engagement": "medium"}
 
@@ -154,10 +155,9 @@ EXTRACTION = {
 }
 
 
-def _llm(extraction: Any = EXTRACTION, choice: Any = "keep_company", narration: Any = None) -> ScriptedLLM:
+def _llm(extraction: Any = EXTRACTION, narration: Any = None) -> ScriptedLLM:
     answers = {
         "extract": extraction,
-        "select": {"strategy": choice, "rationale": "fits the appraisal"} if isinstance(choice, str) else choice,
         "narrate": narration or {"reply": "I am here with you.", "explanation": "You were sad, so I stayed."},
     }
 
@@ -191,14 +191,15 @@ def test_appraisal_sets_the_robot_emotion_in_the_context(engine: Engine) -> None
 def test_full_turn_with_llm(engine: Engine) -> None:
     llm = _llm()
     turn = Agent(engine, llm).respond("My daughter cannot come on Sunday.")
-    assert [c[0] for c in llm.calls] == ["extract", "select", "narrate"]
+    assert [c[0] for c in llm.calls] == ["extract", "narrate"]  # the LLM reads and speaks; it never chooses
     assert turn.context.event.type == "family_visit_cancelled"
     assert turn.appraisal is not None and turn.appraisal.dominant is not None
     assert turn.appraisal.dominant.type == "pity"
-    assert turn.selection is not None and turn.selection.chosen_by == "llm"
-    assert turn.strategy is not None and turn.strategy.id == "keep_company"
+    assert turn.selection is not None and turn.selection.chosen_by == "engine"
+    assert turn.decision.chosen is not None and turn.strategy == turn.decision.chosen
+    assert turn.strategy.id == "suggest_video_call_family"
     assert turn.reply == "I am here with you."
-    assert [e.task for e in turn.exchanges] == ["extract", "select", "narrate"]
+    assert [e.task for e in turn.exchanges] == ["extract", "narrate"]
 
 
 def test_invalid_extraction_is_retried_once(engine: Engine) -> None:
@@ -215,27 +216,21 @@ def test_extraction_failing_twice_raises(engine: Engine) -> None:
         Agent(engine, llm).respond("text")
 
 
-def test_llm_cannot_choose_an_excluded_strategy(engine: Engine) -> None:
-    # offer_comforting_gesture is excluded (the robot has no gesture); the LLM insists twice.
-    llm = _llm(choice=[{"strategy": "offer_comforting_gesture", "rationale": "x"}] * 2)
-    turn = Agent(engine, llm).respond("text")
-    assert turn.selection is not None and turn.selection.chosen_by == "engine"
-    assert turn.strategy is not None and turn.strategy.id == turn.selection.engine_choice
-    assert turn.strategy.verdict != "excluded"
+def test_the_strategy_is_always_the_engines_first(engine: Engine) -> None:
+    turn = Agent(engine, _llm()).respond("text")
+    first = turn.decision.trace.ordering.ranked[0].strategy
+    assert turn.strategy is not None and turn.strategy.id == first and turn.strategy.verdict != "excluded"
+    assert turn.selection is not None and turn.selection.runner_up == turn.decision.trace.ordering.ranked[1].strategy
+    assert turn.selection.rationale.startswith(first)
+    assert any(f.startswith("Why it came first:") for f in turn.facts)
 
 
-def test_shortlist_keeps_ties(engine: Engine) -> None:
-    d = engine.decide(
-        {
-            "robot_id": "aria",
-            "event": {"type": "user_missed_medication"},
-            "user_emotion": "apprehension",
-            "robot_emotion": "fear",
-        }
-    )
-    ids = [c.id for c in shortlist(d, 3)]
-    assert len(ids) > 3 and "remind_medication" in ids  # all tied on the engine's keys
-    assert all(c.rank for c in shortlist(d, 3))
+def test_no_prompt_asks_the_llm_to_choose() -> None:
+    import contextcue.agent.steps as steps
+
+    assert not hasattr(steps, "choose_and_say") and not hasattr(steps, "LLMChoice")
+    prompts = [v for k, v in vars(steps).items() if k.endswith("_SYSTEM") and isinstance(v, str)]
+    assert prompts and not any("Choose the one" in p or "candidates" in p for p in prompts)
 
 
 def test_bad_narration_falls_back_to_templates(engine: Engine) -> None:
@@ -260,7 +255,7 @@ def test_feedback_records_an_experience(engine: Engine) -> None:
     agent = Agent(engine, _llm())
     turn = agent.respond("My daughter cannot come on Sunday.")
     recorded = agent.feedback(turn, "accepted", "positive")
-    assert recorded is not None and recorded.created and recorded.strategy_id == "keep_company"
+    assert recorded is not None and recorded.created and recorded.strategy_id == "suggest_video_call_family"
     again = engine.decide(turn.context)
     assert any(h.evidence.get("outcome") == "accepted" for h in again.trace.pathways["experience"])
 
@@ -268,7 +263,8 @@ def test_feedback_records_an_experience(engine: Engine) -> None:
 def test_cli_demo_runs_offline(capsys: pytest.CaptureFixture[str]) -> None:
     assert agent_main(["--store", "memory", "demo"]) == 0
     out = capsys.readouterr().out
-    assert "remind_medication (by llm)" in out and "acknowledge_choice (by llm)" in out
+    for s in SCENARIOS:  # the scripted LLM only reads and speaks: each choice is the engine's
+        assert f"chosen         : {s.choice} (by the engine)" in out
 
 
 def test_gemini_client_needs_a_key(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -346,12 +342,10 @@ def test_robot_mistake_leads_to_an_apology(engine: Engine) -> None:
     )
     assert turn.appraisal is not None and turn.appraisal.dominant is not None
     assert turn.appraisal.dominant.type == "remorse" and turn.context.robot_emotion == "remorse"
-    # The engine ties the apology with acknowledging the user's anger; both reach the LLM's shortlist.
-    assert turn.selection is not None and "apologize_and_repair" in turn.selection.shortlist
-    apology = next(
-        c for c in [*turn.decision.alternatives, turn.decision.chosen] if c and c.id == "apologize_and_repair"
-    )
-    assert apology.pathways == ["emotion"] and apology.rank is not None and apology.rank <= 2
+    # Remorse MOTIVATES the apology and the apology MANAGES the user's anger, both with no hop: it comes first.
+    assert turn.strategy is not None and turn.strategy.id == "apologize_and_repair"
+    first = turn.decision.trace.ordering.ranked[0]
+    assert first.direct_emotion_links == 2
 
 
 def test_graph_elicits_remorse_for_a_robot_mistake(engine: Engine) -> None:
@@ -478,3 +472,52 @@ def test_extraction_prompt_limits_judgements_to_concrete_actions() -> None:
     from contextcue.agent.steps import _EXTRACT_SYSTEM
 
     assert "Expressing a feeling" in _EXTRACT_SYSTEM and "leave standards empty" in _EXTRACT_SYSTEM
+
+
+def test_declining_twice_counts_twice(engine: Engine) -> None:
+    agent = Agent(engine)
+    turn = agent.decide({"type": "family_visit_cancelled"}, user_emotion="sadness", text="She is not coming.")
+    assert turn.strategy is not None
+    first = agent.feedback(turn, "declined", "negative")
+    second = agent.feedback(turn, "declined", "negative", observed_at="2027-01-01T10:00:00+00:00")
+    assert first is not None and second is not None and first.id != second.id
+    again = agent.decide({"type": "family_visit_cancelled"}, user_emotion="sadness")
+    rank = next(r for r in again.decision.trace.ordering.ranked if r.strategy == turn.strategy.id)
+    assert rank.past_declines == 2
+    assert again.strategy is not None and again.strategy.id != turn.strategy.id
+
+
+MISSED_PILL = {"type": "user_missed_medication", "target_activity": "medication"}
+
+
+@pytest.mark.parametrize(
+    ("event", "kw", "expected"),
+    [
+        (
+            {"type": "user_missed_medication", "target_activity": "medication"},
+            {"user_emotion": "apprehension"},
+            "acts on",
+        ),
+        ({"type": "family_visit_cancelled"}, {"user_emotion": "sadness"}, "better supported"),
+        ({"type": "robot_failed_commitment"}, {"user_emotion": "annoyance"}, "more directly"),
+        ({"type": "family_visit_cancelled"}, {"user_emotion": "sadness"}, "declined it 2 times"),
+    ],
+)
+def test_ranking_reason_names_the_key_that_decided(
+    engine: Engine, event: dict[str, str], kw: dict[str, Any], expected: str
+) -> None:
+    from contextcue.agent.steps import ranking_reason
+
+    for n in range(2 if "declined" in expected else 0):  # the video call has the most pathways; declined twice
+        engine.record_experience(
+            {
+                "robot_id": "aria",
+                "event_type": "family_visit_cancelled",
+                "strategy_id": "suggest_video_call_family",
+                "outcome": "declined",
+                "emotional_load": "negative",
+                "description": f"No call ({n}).",
+            }
+        )
+    turn = Agent(engine).decide(event, **kw)
+    assert expected in ranking_reason(turn.decision)

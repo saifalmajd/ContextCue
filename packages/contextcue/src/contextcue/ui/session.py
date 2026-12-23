@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from contextcue.agent import Agent, AgentConfig, AgentTurn, AppraisalFrame, ChatTurn, LLMClient, Standard
+from contextcue.agent.steps import demoted_by_declines
 from contextcue.engine import Engine
 from contextcue.models import Decision, ExperienceRecorded
 from contextcue.ui.i18n import t
@@ -147,7 +148,6 @@ def call_turn(
         robot_states=session.states,
         declined_activities=list(declined),
         active_interests=session.interests,
-        quick=True,  # a spoken conversation: choose and reply in one call
     )
     if isinstance(turn, AgentTurn):
         session.last_turn = turn
@@ -308,7 +308,6 @@ def apply_profile(
     priorities: Sequence[str],
     standards_rows: Sequence[Sequence[Any]],
     reply_language: str,
-    shortlist_size: int,
     use_llm: bool,
     model: str | None,
     states: Sequence[str],
@@ -331,7 +330,6 @@ def apply_profile(
             "goals": goals,
             "standards": standards,
             "language": reply_language,
-            "shortlist_size": int(shortlist_size),
         }
     )
     session.use_llm = bool(use_llm) and services.llm_available
@@ -431,6 +429,32 @@ def _table(header: list[str], rows: list[list[object]]) -> str:
     return "\n".join(out)
 
 
+def _rank_reason(turn: AgentTurn, lang: str) -> str:
+    """Why the chosen strategy ranked above the second: the first ordering key that tells them apart."""
+    ranked = turn.decision.trace.ordering.ranked
+    if turn.strategy is None or len(ranked) < 2:
+        return ""
+    a = next(r for r in ranked if r.strategy == turn.strategy.id)
+    b = next(r for r in ranked if r.strategy != a.strategy)
+    other = name("strategy", b.strategy, lang)
+    if a.caution_severity != b.caution_severity:
+        why = t(lang, "why_caution", b=other)
+    elif a.targets_event_activity != b.targets_event_activity:
+        activity = turn.decision.trace.resolved.event.target_activity or ""
+        why = t(lang, "why_activity", b=other, activity=name("activity", activity, lang))
+    elif a.support != b.support:
+        why = t(lang, "why_support", na=a.pathway_count, nb=b.pathway_count)
+    elif a.direct_emotion_links != b.direct_emotion_links:
+        why = t(lang, "why_emotion", b=other)
+    elif a.concerned_goals_served != b.concerned_goals_served:
+        why = t(lang, "why_goals")
+    else:
+        why = t(lang, "why_tie", b=other)
+    for sid, n in demoted_by_declines(turn.decision):
+        why += "  \n" + t(lang, "why_declined", b=name("strategy", sid, lang), n=n)
+    return why
+
+
 def _strategy(c: Any, lang: str) -> str:
     return name("strategy", c.id, lang, c.name)
 
@@ -456,11 +480,7 @@ def summary_markdown(turn: AgentTurn, lang: str) -> str:
     """The result in a few lines: robot emotion, strategy, who chose it, what was excluded."""
     lines = [f"{t(lang, 'summary_emotion')}: {_emotion_line(turn, lang)}"]
     if turn.strategy:
-        by = (
-            t(lang, "chosen_by_llm")
-            if turn.selection and turn.selection.chosen_by == "llm"
-            else t(lang, "chosen_by_engine")
-        )
+        by = t(lang, "chosen_by_engine")
         lines.append(f"{t(lang, 'summary_strategy')}: **{_strategy(turn.strategy, lang)}** · {by}")
         if lang == "en":
             lines.append(f"*{turn.strategy.description}*")
@@ -575,14 +595,10 @@ def trace_markdown(turn: AgentTurn, lang: str) -> str:
 
     if turn.selection:
         s = turn.selection
-        by = t(lang, "chosen_by_llm") if s.chosen_by == "llm" else t(lang, "chosen_by_engine")
-        short = ", ".join(name("strategy", x, lang) for x in s.shortlist)
-        parts.append(
-            f"#### {t(lang, 'h_choice')}\n**{name('strategy', s.strategy, lang)}** ({by})  \n"
-            f"{t(lang, 'shortlist_label')}: {short}  \n"
-            f"{t(lang, 'engine_choice')}: {name('strategy', s.engine_choice, lang)}"
-            + (f"  \n{t(lang, 'rationale')}: {s.rationale}" if s.chosen_by == "llm" else "")
-        )
+        line = f"#### {t(lang, 'h_choice')}\n**{name('strategy', s.strategy, lang)}** ({t(lang, 'chosen_by_engine')})"
+        if s.runner_up:
+            line += f"  \n{t(lang, 'runner_up')}: {name('strategy', s.runner_up, lang)}  \n{_rank_reason(turn, lang)}"
+        parts.append(line)
     return "\n\n".join(parts)
 
 

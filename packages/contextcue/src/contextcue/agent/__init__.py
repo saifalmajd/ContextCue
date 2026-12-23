@@ -5,7 +5,7 @@ what sits around it in a running robot:
 
 - reading the situation from what the user says (LLM);
 - appraising it with the OCC rules to get the robot's emotion (deterministic);
-- letting the LLM choose among the engine's feasible candidates;
+- taking the engine's first-ranked strategy, so the knowledge-based system decides;
 - writing the robot's reply and an explanation grounded in the trace (LLM).
 
 The core never imports this package (``tests/test_package.py`` checks it).

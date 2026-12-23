@@ -1,14 +1,16 @@
-"""One agent turn: read, appraise, decide, choose, speak.
+"""One agent turn: read, appraise, decide, speak.
 
 ::
 
     user text ──► extract (LLM) ──► OCC appraisal (rules) ──► engine.decide (graph)
                                                                    │
-              reply + explanation (LLM) ◄── select among the best feasible (LLM)
+              reply + explanation (LLM) ◄──── the engine's first-ranked strategy
 
-The engine stays the safety layer: it alone decides which strategies are
-feasible, and the LLM only chooses among them. Everything a turn computed,
-including each LLM exchange, is in the returned :class:`AgentTurn`.
+The knowledge-based system decides: the engine filters the strategies and ranks
+the feasible ones, and the robot uses the first. The LLM only reads the user and
+puts the decision into words, so every decision can be explained from the trace.
+Everything a turn computed, including each LLM exchange, is in the returned
+:class:`AgentTurn`.
 
 In a conversation (:meth:`Agent.converse`), small talk such as a greeting gets a
 :class:`ChatTurn` instead: a short reply that suggests nothing, with no decision.
@@ -17,20 +19,20 @@ In a conversation (:meth:`Agent.converse`), small talk such as a greeting gets a
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
 from contextcue.agent.appraisal import AppraisalFrame, AppraisalResult, appraise
 from contextcue.agent.config import AgentConfig
-from contextcue.agent.llm import CallLog, LLMCall, LLMClient, LLMUnavailableError
+from contextcue.agent.llm import CallLog, LLMCall, LLMClient
 from contextcue.agent.steps import (
     SMALL_TALK,
     Extraction,
     Narration,
     Selection,
     chat,
-    choose_and_say,
     explanation_facts,
     extract,
     narrate,
@@ -144,17 +146,12 @@ class Agent:
         declined_activities: Sequence[str] = (),
         user_preferences: Sequence[UserPreference | Mapping[str, Any]] = (),
         active_interests: list[str] | None = None,
-        quick: bool = False,
     ) -> AgentTurn | ChatTurn:
         """One turn of a conversation. Like :meth:`respond`, but small talk gets a :class:`ChatTurn`.
 
         ``history`` is the last exchanges as (user, robot) pairs, so the reply follows on
         from them. It only shapes the wording: the decision depends on ``text`` and the other arguments,
-        such as ``declined_activities``.
-
-        ``quick`` answers sooner, for a spoken conversation: the choice among the engine's shortlist and the reply
-        come from one call instead of two. The choice is checked against the shortlist exactly as before; if that
-        call fails, the separate steps run.
+        such as ``declined_activities``. A turn takes two LLM calls (read, then speak); small talk can take one.
         """
         if self.llm is None:
             raise ValueError("converse() needs an LLM")
@@ -178,7 +175,6 @@ class Agent:
             user_preferences=user_preferences,
             active_interests=active_interests,
             history=history,
-            quick=quick,
         )
 
     def _from_extraction(
@@ -192,7 +188,6 @@ class Agent:
         user_preferences: Sequence[UserPreference | Mapping[str, Any]],
         active_interests: list[str] | None,
         history: Sequence[tuple[str, str]] = (),
-        quick: bool = False,
     ) -> AgentTurn:
         declined = sorted({*declined_activities, *ext.declined_activities})
         return self._turn(
@@ -208,7 +203,6 @@ class Agent:
             situation=ext.reading,
             log=log,
             history=history,
-            quick=quick,
         )
 
     def decide(
@@ -244,9 +238,17 @@ class Agent:
         )
 
     def feedback(
-        self, turn: AgentTurn, outcome: Outcome | str, emotional_load: EmotionalLoad | str
+        self,
+        turn: AgentTurn,
+        outcome: Outcome | str,
+        emotional_load: EmotionalLoad | str,
+        observed_at: str | None = None,
     ) -> ExperienceRecorded | None:
-        """Archive the turn as an Experience once the user's reaction is known (Situation -> Experience)."""
+        """Archive the turn as an Experience once the user's reaction is known (Situation -> Experience).
+
+        A declined strategy ranks lower the next time in the same context. ``observed_at`` defaults to now, so the
+        same sentence declined twice counts twice.
+        """
         if turn.strategy is None:
             return None
         description = (turn.text or turn.decision.trace.resolved.event.name)[:500]
@@ -259,6 +261,7 @@ class Agent:
                 emotional_load=EmotionalLoad(emotional_load),
                 description=description,
                 context=turn.context.event.context,
+                observed_at=observed_at or datetime.now(UTC).isoformat(timespec="seconds"),
             )
         )
 
@@ -279,7 +282,6 @@ class Agent:
         log: CallLog,
         active_interests: list[str] | None = None,
         history: Sequence[tuple[str, str]] = (),
-        quick: bool = False,
     ) -> AgentTurn:
         cfg = self.config
         appraisal = appraise(frame, cfg.goal_priorities, cfg.standards) if frame is not None else None
@@ -305,20 +307,10 @@ class Agent:
         else:
             source = "none"
 
-        llm = self.llm
-        both = None
-        if quick and llm is not None:
-            try:
-                both = choose_and_say(llm, cfg, decision, appraisal, situation, text, log, history)
-            except LLMUnavailableError:  # down: the engine chooses and the template speaks, with no second wait
-                llm = None
-        selection = both[0] if both else select(llm, cfg, decision, appraisal, situation, log)
-        strategy = None
-        if selection is not None:
-            pool = ([decision.chosen] if decision.chosen else []) + decision.alternatives
-            strategy = next(c for c in pool if c.id == selection.strategy)
+        selection = select(decision)
+        strategy = decision.chosen if selection is not None else None
         facts = explanation_facts(decision, appraisal, selection)
-        narration: Narration = both[1] if both else narrate(llm, cfg, text, facts, strategy, log, history)
+        narration: Narration = narrate(self.llm, cfg, text, facts, strategy, log, history)
 
         return AgentTurn(
             text=text,

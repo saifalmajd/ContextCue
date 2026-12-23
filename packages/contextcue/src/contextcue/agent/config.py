@@ -47,7 +47,6 @@ class AgentConfig(BaseModel):
     events: list[EventInfo]
     emotions: list[str] = Field(description="Ids of the emotions in the graph: Plutchik's 32.")
     activities: list[str] = Field(default_factory=lambda: [a.value for a in Activity])
-    shortlist_size: int = Field(default=3, ge=1, le=10, description="Feasible candidates the LLM chooses among.")
 
     @property
     def goal_priorities(self) -> dict[str, str]:

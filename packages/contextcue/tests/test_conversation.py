@@ -141,7 +141,7 @@ def test_small_talk_cannot_bring_back_an_excluded_strategy(engine: Engine) -> No
     assert turn.strategy is not None and turn.strategy.id not in excluded
 
 
-# --------------------------------------------------------------------------- answering sooner in a call
+# --------------------------------------------------------------------------- calls per turn
 
 
 def _with(task: str, answer: Any) -> ScriptedLLM:
@@ -158,43 +158,27 @@ def _with(task: str, answer: Any) -> ScriptedLLM:
     return ScriptedLLM(handler)
 
 
-def test_quick_turns_choose_and_reply_in_one_call(engine: Engine) -> None:
-    text = SCENARIOS[0].text_it
-    slow = Agent(engine, scripted_llm()).converse(text)
-    quick = Agent(engine, scripted_llm()).converse(text, quick=True)
-    assert isinstance(slow, AgentTurn) and isinstance(quick, AgentTurn)
-    assert [e.task for e in slow.exchanges] == ["extract", "select", "narrate"]
-    assert [e.task for e in quick.exchanges] == ["extract", "choose_and_say"]
-    assert quick.strategy is not None and slow.strategy is not None
-    assert quick.strategy.id == slow.strategy.id
-    assert quick.selection is not None and quick.selection.chosen_by == "llm"
-    assert quick.reply and quick.explanation
-
-
-def test_a_quick_choice_outside_the_shortlist_is_refused(engine: Engine) -> None:
-    bad = {"strategy": "do_anything", "rationale": "r", "reply": "Let's go!", "explanation": "e"}
-    turn = Agent(engine, _with("choose_and_say", bad)).converse(SCENARIOS[0].text_it, quick=True)
+def test_a_decision_in_a_conversation_takes_two_calls(engine: Engine) -> None:
+    turn = Agent(engine, scripted_llm()).converse(SCENARIOS[0].text_it)
     assert isinstance(turn, AgentTurn)
-    tasks = [e.task for e in turn.exchanges]
-    assert tasks == ["extract", "choose_and_say", "choose_and_say", "select", "narrate"]  # retry, then the steps
-    assert turn.selection is not None and turn.strategy is not None
-    assert turn.strategy.id in turn.selection.shortlist and turn.strategy.id != "do_anything"
-    assert turn.reply != "Let's go!"
+    assert [e.task for e in turn.exchanges] == ["extract", "narrate"]  # read, then speak: the engine chose
+    assert turn.selection is not None and turn.selection.chosen_by == "engine"
+    assert turn.reply and turn.explanation
 
 
 def test_a_model_that_is_down_is_not_asked_again_in_the_same_turn(engine: Engine) -> None:
-    llm = _with("choose_and_say", LLMUnavailableError("busy", "timed out"))
-    turn = Agent(engine, llm).converse(SCENARIOS[0].text_it, quick=True)
+    llm = _with("narrate", LLMUnavailableError("busy", "timed out"))
+    turn = Agent(engine, llm).converse(SCENARIOS[0].text_it)
     assert isinstance(turn, AgentTurn)
-    assert [t for t, _ in llm.calls] == ["extract", "choose_and_say"]  # no select, no narrate after the failure
+    assert [t for t, _ in llm.calls] == ["extract", "narrate"]
     assert turn.selection is not None and turn.selection.chosen_by == "engine"
-    assert turn.reply  # the template still answers
+    assert turn.strategy is not None and turn.reply == turn.strategy.description  # the template answers
 
 
 def test_small_talk_can_come_back_with_its_reply_in_one_call() -> None:
     spy = SpyEngine()
     said = {"event_type": SMALL_TALK, "appraisal": {}, "reading": "A greeting.", "reply": "Hello! Lovely to hear you."}
-    turn = Agent(spy, _with("extract", said)).converse("Hello there!", quick=True)
+    turn = Agent(spy, _with("extract", said)).converse("Hello there!")
     assert isinstance(turn, ChatTurn)
     assert turn.reply == "Hello! Lovely to hear you."
     assert [e.task for e in turn.exchanges] == ["extract"]

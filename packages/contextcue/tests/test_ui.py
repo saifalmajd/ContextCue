@@ -52,7 +52,23 @@ def test_chat_turn_and_trace() -> None:
     assert "Suggest a video call" in md_en and "Proporre una videochiamata" in md_it
     assert "Gesto di conforto" in md_it and "il robot non ha: gesture" in md_it
     summary = summary_markdown(turn, "it")
-    assert "tristezza" in summary and "scelta dall'LLM" in summary and "Escluse" in summary
+    assert "tristezza" in summary and "scelta dal motore" in summary and "Escluse" in summary
+    assert "Perché è prima: è sostenuta da più ragionamenti (3 percorsi contro 2)." in md_it
+    assert "Seconda nella classifica: Proporre la musica" in md_it
+    for n in (1, 2):
+        services.engine.record_experience(
+            {
+                "robot_id": "aria",
+                "event_type": "family_visit_cancelled",
+                "strategy_id": "suggest_video_call_family",
+                "outcome": "declined",
+                "emotional_load": "negative",
+                "description": f"No call ({n}).",
+            }
+        )
+    again = chat_turn(services, s, "My daughter just called, she can't come on Sunday anymore.")
+    assert again.strategy is not None and again.strategy.id == "suggest_music"
+    assert "l'utente l'ha già rifiutata in questo contesto (2 volte)" in trace_markdown(again, "it")
 
 
 def test_manual_turn_without_llm_and_comparison() -> None:
@@ -94,7 +110,6 @@ def test_profile_changes_the_session_only() -> None:
         ["low", "high", "high"],
         [["be_kind", "Always kind."], ["", ""]],
         "Italian",
-        5,
         True,
         "",
         ["low_battery"],
@@ -104,21 +119,21 @@ def test_profile_changes_the_session_only() -> None:
     assert s.config.standards[0].applies_to == "any"
     other2 = new_session(services)
     apply_profile(
-        services, other2, ["high", "high", "medium"], [["robot_respects_user", "y"]], "English", 3, False, "", []
+        services, other2, ["high", "high", "medium"], [["robot_respects_user", "y"]], "English", False, "", []
     )
     assert other2.config.standards[0].applies_to == "robot"  # kept when the description is edited
-    assert s.config.language == "Italian" and s.config.shortlist_size == 5
+    assert s.config.language == "Italian"
     assert s.use_llm is False  # no LLM available
     assert s.states == ["low_battery"]
     assert other.config.goal_priorities["goal_well_being"] == "high"
     with pytest.raises(ValueError):
-        apply_profile(services, s, ["low", "high", "high"], [["Bad Id", "x"]], "English", 3, False, "", [])
+        apply_profile(services, s, ["low", "high", "high"], [["Bad Id", "x"]], "English", False, "", [])
 
 
 def test_states_override_and_save() -> None:
     services = _services()
     s = new_session(services)
-    apply_profile(services, s, ["high", "high", "medium"], [], "English", 3, False, "", ["low_battery"])
+    apply_profile(services, s, ["high", "high", "medium"], [], "English", False, "", ["low_battery"])
     frame = build_frame(
         s.config, [(NO_EFFECT, "moderate")] * 3, "current", "high", "neutral", "moderate", "user", [], [], "moderate"
     )
@@ -135,7 +150,7 @@ def test_italian_demo_sentences_get_italian_replies() -> None:
     s.config = s.config.model_copy(update={"language": "Italian"})
     turn = chat_turn(services, s, "Ha appena chiamato mia figlia, domenica non può più venire.")
     assert turn.reply.startswith("Mi dispiace") and turn.selection is not None
-    assert "videochiamata" in turn.selection.rationale
+    assert turn.selection.strategy == "suggest_video_call_family"
 
 
 def test_names_and_reasons() -> None:

@@ -134,7 +134,7 @@ def test_a_spoken_clip_makes_the_same_decision_as_typing(client: Any) -> None:
         notice = _until(ws, "notice")[-1]
     assert _of(out, "user")[0]["text"] == SCENARIOS[1].text_it
     detail = _of(out, "robot")[0]["detail"]
-    assert detail["strategy"] == "suggest_video_call_family" and detail["chosen_by"] == "llm"
+    assert detail["strategy"] == "suggest_video_call_family" and detail["chosen_by"] == "engine"
     assert all(x["id"] and x["why"] for x in detail["excluded"])
     assert "exp_" in notice["text"]
 
