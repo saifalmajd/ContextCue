@@ -100,11 +100,13 @@ sequenceDiagram
 
 5. **Ordering.** This replaces the paper's random draw. The feasible and cautioned candidates are sorted by:
    1. highest caution severity, ascending;
-   2. number of distinct pathways that proposed the strategy, descending;
-   3. number of the event's goals (`CONCERNS`) that the strategy `SERVES`, descending;
-   4. strategy id, ascending.
+   2. whether the strategy acts on the activity the event is about (`target_activity`), first;
+   3. support, descending: the number of distinct pathways that proposed the strategy, minus the times the user declined it in a past Experience in the same context (`count_declines`);
+   4. direct emotion links, descending (0 to 2): the user's emotion `MANAGES` the strategy and the robot's emotion `MOTIVATES` it, with no intensity or dyad hop;
+   5. number of the event's goals (`CONCERNS`) that the strategy `SERVES`, descending;
+   6. strategy id, ascending.
 
-   Rank 1 is chosen.
+   Rank 1 is chosen. Each key is recorded per candidate in `trace.ordering.ranked`.
 6. **Judge (optional, caller side).** `decide(context, judge=fn)` passes the ranked candidates to `fn` one at a time, and the first one approved is chosen. A judge can only veto, never add candidates, so safety stays in the symbolic layer. Its verdicts go into `trace.judge`.
 7. **No candidate.** If every candidate is excluded, the status is `no_feasible_strategy` and `chosen` is `null`. If a judge vetoes them all, the status is `all_vetoed`.
 

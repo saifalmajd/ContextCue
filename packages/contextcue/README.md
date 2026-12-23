@@ -44,7 +44,7 @@ The union of their results is filtered:
 - **hard-exclude** what the robot's state, its capabilities or the user's preferences rule out, and anything that pushes an activity the user declined;
 - **caution-flag** partial conflicts.
 
-The survivors are then ordered by a stable, documented key, in place of the paper's random draw.
+The survivors are then ordered by a stable, documented key, in place of the paper's random draw; a strategy the user declined ranks lower the next time.
 
 Documentation, the Docker stack and the TypeScript client are at <https://github.com/Syf-Almjd/ContextCue>.
 

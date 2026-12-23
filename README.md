@@ -74,8 +74,8 @@ flowchart LR
     TYPE["Typed text"] --> CONV
     STT --> CONV{"Small talk?"}
     CONV -- yes --> CHAT["Short reply<br/>no decision"]
-    CONV -- no --> ENG["Engine decides<br/>what is feasible"]
-    ENG --> LLM2["LLM picks among the feasible<br/>and phrases the reply"]
+    CONV -- no --> ENG["Engine filters, ranks<br/>and chooses rank 1"]
+    ENG --> LLM2["LLM phrases<br/>the reply"]
     CHAT --> TTS["Text to speech, sentence by sentence<br/>Kokoro (local) · Gemini · say"]
     LLM2 --> TTS
     TTS --> OUT["Browser audio<br/>or robot speaker"]
@@ -138,10 +138,11 @@ cd ../contextcue-js && npm ci && npm test                # TypeScript client
     suggest_gardening   excluded  right_to_decline: the user declined gardening; the robot does not push it again
     insist_on_activity  excluded  maladaptive: maladaptive strategies are kept for why-not explanations and never chosen
 3. The user is bored while the robot's battery is low
-  chosen   : suggest_memory_game (suggestion) - Suggest a short memory game on the display.
+  chosen   : suggest_reading (suggestion) - Suggest reading the newspaper together on the display.
     suggest_walk        excluded  state_limit: robot state low_battery limits this strategy (complete)
     suggest_music       caution   state_limit: robot state low_battery limits this strategy (partial)
-  what if robot_states changed: suggest_memory_game -> suggest_walk
+    #3 suggest_memory_game  as many pathways as reading, but the user declined it before (exp_010)
+  what if robot_states changed: suggest_reading -> suggest_walk
 ```
 
 Each scenario also prints:
@@ -195,7 +196,7 @@ The details are in [docs/architecture.md](docs/architecture.md).
 3. **Union**, then **feasibility**:
    - **hard-exclude** maladaptive strategies, strategies needing a capability the robot lacks, strategies a robot state `LIMITS` completely, strategies pushing an activity the user **declined**, and strategies the user's preferences say to avoid;
    - **caution-flag** strategies with partial or significant limits, or that the user dislikes.
-4. **Stable ordering** in place of the paper's random draw: fewest cautions, then most supporting pathways, then most of the event's goals served, then id. Rank 1 is chosen.
+4. **Stable ordering** in place of the paper's random draw: fewest cautions, then strategies that act on the event's own activity, then most support (supporting pathways minus the times the user declined the strategy in the same context), then the most direct links to the user's and the robot's emotions, then most of the event's goals served, then id. Rank 1 is chosen, so the decision stays in the knowledge-based system, and the robot adapts as the user declines suggestions.
 5. **Decision**: the chosen strategy, its caution flags, all alternatives with their reasons, a one-line summary, and the trace. If nothing is feasible, the status is `no_feasible_strategy` and nothing is chosen.
 
 ## Usage
@@ -276,7 +277,7 @@ See [packages/contextcue-js/README.md](packages/contextcue-js/README.md).
 
 ## Agent layer (OCC and LLM)
 
-The optional `contextcue.agent` package (`pip install "contextcue[llm]"`) puts a language layer around the engine. An LLM reads the situation from what the user says. Deterministic OCC rules appraise it to get the robot's emotion. The LLM then chooses among the engine's feasible candidates and writes the reply with an explanation grounded in the trace. The engine stays the safety layer. Try `contextcue-agent --store memory demo`; the details are in [docs/agent.md](docs/agent.md).
+The optional `contextcue.agent` package (`pip install "contextcue[llm]"`) puts a language layer around the engine. An LLM reads the situation from what the user says. Deterministic OCC rules appraise it to get the robot's emotion. The engine decides: the robot uses its first-ranked feasible strategy. The LLM then writes the reply, with an explanation grounded in the trace. The LLM never chooses, so every decision can be explained from the graph. Try `contextcue-agent --store memory demo`; the details are in [docs/agent.md](docs/agent.md).
 
 ## Interface
 
@@ -301,7 +302,7 @@ For a robot, `contextcue.robot` defines a small adapter: capabilities, state, au
 |---|---|---|
 | User-centred model (Person, Situation, Symptom, Condition, ...) | Robot-centred model (Robot, Goal, Interest, Experience, RobotState, Event, Emotion, CommunicationStrategy) | A social robot reasons about its own goals and state, so the robot is the anchor |
 | Symptoms `reducesResourcesFor` coping strategies | Robot states `LIMITS` communication strategies, plus the robot's capabilities | The robot's own operational state is the feasibility constraint (secondary appraisal from the robot's side) |
-| **Uniform random draw** among filtered candidates | **Stable, documented ordering:** fewest cautions, most pathways, most event goals served, then id | The engine must be deterministic: the same context and graph always give the same decision |
+| **Uniform random draw** among filtered candidates | **Stable, documented ordering:** fewest cautions, the event's own activity, most support (pathways minus past declines), most direct emotion links, most event goals served, then id | The engine must be deterministic: the same context and graph always give the same decision. Variety comes from experience instead: a strategy the user declines ranks lower next time |
 | **LLM-as-a-Judge** validates the strategy before generation | **Optional caller-side judge hook**, veto-only, never a core dependency | No LLM in the core. A caller can still add a judge, which can only veto ranked candidates, never add one |
 | LLM extracts emotions and situations from free text, and generates the reply | Not included: callers pass a structured context and write the reply | ContextCue is the deterministic reasoning layer only |
 | Emotion = the user's affective state | Both the user's detected emotion (`MANAGES`) and the robot's artificial emotion from OCC-style appraisal of the event (`ELICITS`, then `MOTIVATES`) | A social robot has its own affective state, and selection also needs the user's detected emotion |

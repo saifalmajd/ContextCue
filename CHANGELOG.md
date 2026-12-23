@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Ranking and choice (after the first review)
+- The knowledge-based system chooses: the robot always uses the engine's rank 1. The LLM only reads what the user says and writes the reply and the explanation, so every decision can be explained from the trace. `select()` no longer calls the LLM; `choose_and_say()`, `shortlist()`, `AgentConfig.shortlist_size` and `converse(quick=...)` are gone, and a decision takes two LLM calls instead of three. `Selection.chosen_by` is always `"engine"`, `Selection.runner_up` names the second candidate and `Selection.rationale` says why the first came first (`ranking_reason`).
+- New ordering keys: after caution severity, a strategy that acts on the event's own activity comes first; then support, which is the number of pathways minus the times the user declined the strategy in a past experience in the same context; then direct emotion links (the user's emotion `MANAGES` it, the robot's emotion `MOTIVATES` it, with no hop); then goals served and id. `RankEntry` gains `past_declines`, `support`, `targets_event_activity` and `direct_emotion_links`; `openapi.json` and the TypeScript types follow. `GraphStore.count_declines()` is new.
+- The robot adapts: a strategy the user declines ranks lower the next time, and the explanation says so. `Agent.feedback()` records the time, so the same sentence declined twice counts twice.
+- The low-battery demo now picks `suggest_reading`: the memory game used to win only by name, and the seed records that the user declined it (`exp_010`).
+
 ### Call page
 - `contextcue-call`: a hands-free voice conversation in the browser. Start it once and talk; the robot answers out loud, sentence by sentence, and stops when you talk over it. Voice activity detection runs in the browser with echo cancellation; utterances go over a WebSocket as PCM in memory, never to disk. Typing and the test clips always work. The Gradio interface is mounted at `/console`.
 - The page shows only the voice as one moving dark circle that sends out fading rings as it speaks, a call timer, *Mute* and *End call*; captions, typing, test clips, the last decision and feedback, the robot's state and interests for the call, and the providers in use are under Settings.
