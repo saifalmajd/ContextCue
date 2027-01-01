@@ -44,6 +44,6 @@
   "bugs": "https://github.com/Syf-Almjd/ContextCue/issues",
   "devDependencies": {
     "@types/node": "^22.10.0",
-    "typescript": "^5.7.0"
+    "typescript": "^7.1.2"
   }
 }
